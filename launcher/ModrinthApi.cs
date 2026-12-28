@@ -5,21 +5,17 @@ namespace VexClient;
 
 internal sealed class ModrinthApi
 {
-    private readonly HttpClient _httpClient;
-    private readonly JsonSerializerOptions _jsonOptions;
+    private readonly HttpClient _client;
+    private readonly JsonSerializerOptions _options;
 
     public ModrinthApi()
     {
-        _httpClient = new HttpClient
-        {
-            BaseAddress = new Uri("https://api.modrinth.com/v2/"),
-            Timeout = TimeSpan.FromSeconds(60)
-        };
+        _client = new HttpClient();
+        _client.BaseAddress = new Uri("https://api.modrinth.com/v2/");
+        _client.Timeout = TimeSpan.FromSeconds(60);
 
-        _jsonOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        };
+        _options = new JsonSerializerOptions();
+        _options.PropertyNameCaseInsensitive = true;
     }
 
     public async Task<IReadOnlyList<ModrinthProject>> SearchAsync(
@@ -27,24 +23,16 @@ internal sealed class ModrinthApi
         string gameVersion,
         CancellationToken cancellationToken = default)
     {
-        string encodedQuery = Uri.EscapeDataString(query.Trim());
+        string encodedQuery =
+            Uri.EscapeDataString(query.Trim());
 
-        string facets =
-            "[[\"project_type:mod\"]," +
-            $"[\"versions:{gameVersion}\"]," +
-            "[\"categories:fabric\"]]";
-
-        string requestUrl =
+        string url =
             "search?query=" +
             encodedQuery +
-            "&facets=" +
-            Uri.EscapeDataString(facets) +
             "&limit=30";
 
         using HttpResponseMessage response =
-            await _httpClient.GetAsync(
-                requestUrl,
-                cancellationToken);
+            await _client.GetAsync(url, cancellationToken);
 
         response.EnsureSuccessStatusCode();
 
@@ -53,13 +41,16 @@ internal sealed class ModrinthApi
                 cancellationToken);
 
         ModrinthSearchResponse? result =
-            await JsonSerializer.DeserializeAsync<ModrinthSearchResponse>(
+            await JsonSerializer.DeserializeAsync<
+                ModrinthSearchResponse>(
                 stream,
-                _jsonOptions,
+                _options,
                 cancellationToken);
 
-        return result?.Hits ??
-            new List<ModrinthProject>();
+        if (result == null || result.Hits == null)
+            return new List<ModrinthProject>();
+
+        return result.Hits;
     }
 
     public async Task<string> DownloadLatestAsync(
@@ -69,14 +60,14 @@ internal sealed class ModrinthApi
         string destinationDirectory,
         CancellationToken cancellationToken = default)
     {
-        string requestUrl =
+        string projectUrl =
             "project/" +
             Uri.EscapeDataString(projectId) +
             "/version";
 
         using HttpResponseMessage response =
-            await _httpClient.GetAsync(
-                requestUrl,
+            await _client.GetAsync(
+                projectUrl,
                 cancellationToken);
 
         response.EnsureSuccessStatusCode();
@@ -85,13 +76,15 @@ internal sealed class ModrinthApi
             await response.Content.ReadAsStreamAsync(
                 cancellationToken);
 
-        List<ModrinthVersion> versions =
+        List<ModrinthVersion>? versions =
             await JsonSerializer.DeserializeAsync<
                 List<ModrinthVersion>>(
                 stream,
-                _jsonOptions,
-                cancellationToken) ??
-            new List<ModrinthVersion>();
+                _options,
+                cancellationToken);
+
+        if (versions == null)
+            versions = new List<ModrinthVersion>();
 
         ModrinthVersion? selectedVersion = versions
             .Where(version =>
@@ -108,19 +101,21 @@ internal sealed class ModrinthApi
         if (selectedVersion == null)
         {
             throw new InvalidOperationException(
-                "Nie znaleziono wersji moda dla wybranej wersji Minecrafta.");
+                "Nie znaleziono moda dla wybranej wersji gry.");
         }
 
         ModrinthFile? selectedFile =
             selectedVersion.Files.FirstOrDefault(
-                file => file.Primary) ??
-            selectedVersion.Files.FirstOrDefault();
+                file => file.Primary);
+
+        if (selectedFile == null)
+            selectedFile = selectedVersion.Files.FirstOrDefault();
 
         if (selectedFile == null ||
             string.IsNullOrWhiteSpace(selectedFile.Url))
         {
             throw new InvalidOperationException(
-                "Wybrany mod nie ma dostępnego pliku.");
+                "Mod nie ma dostępnego pliku.");
         }
 
         Directory.CreateDirectory(destinationDirectory);
@@ -132,7 +127,7 @@ internal sealed class ModrinthApi
             Path.Combine(destinationDirectory, fileName);
 
         using HttpResponseMessage fileResponse =
-            await _httpClient.GetAsync(
+            await _client.GetAsync(
                 selectedFile.Url,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
@@ -160,13 +155,12 @@ internal sealed class ModrinthApi
                 ".jar.disabled",
                 StringComparison.OrdinalIgnoreCase))
         {
-            File.Move(
-                filePath,
+            string newPath =
                 filePath.Substring(
                     0,
-                    filePath.Length - ".disabled".Length),
-                true);
+                    filePath.Length - ".disabled".Length);
 
+            File.Move(filePath, newPath, true);
             return;
         }
 
@@ -228,4 +222,9 @@ internal sealed class ModrinthFile
     [JsonPropertyName("filename")]
     public string Filename { get; set; } = "";
 
-    [JsonPropertyName("url
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = "";
+
+    [JsonPropertyName("primary")]
+    public bool Primary { get; set; }
+}
