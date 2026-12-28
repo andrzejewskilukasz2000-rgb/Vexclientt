@@ -1,5 +1,7 @@
+using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace VexClient
@@ -14,9 +16,11 @@ namespace VexClient
         {
             api = new ModrinthApi();
 
+            string appData = Environment.GetFolderPath(
+                Environment.SpecialFolder.ApplicationData);
+
             modsFolder = Path.Combine(
-                Environment.GetFolderPath(
-                    Environment.SpecialFolder.ApplicationData),
+                appData,
                 ".vexclient",
                 "instances",
                 "fabric",
@@ -31,8 +35,8 @@ namespace VexClient
             Panel sidebar = new Panel();
             sidebar.Dock = DockStyle.Left;
             sidebar.Width = 220;
-            sidebar.BackColor = Color.FromArgb(24, 24, 32);
             sidebar.Padding = new Padding(18);
+            sidebar.BackColor = Color.FromArgb(24, 24, 32);
 
             Label logo = new Label();
             logo.Text = "VEX CLIENT";
@@ -42,10 +46,10 @@ namespace VexClient
             logo.Font = new Font("Segoe UI", 18, FontStyle.Bold);
             logo.ForeColor = Color.FromArgb(190, 120, 255);
 
-            Button playMenu = MenuButton("Graj");
-            Button modsMenu = MenuButton("Mody (Modrinth)");
-            Button optimizationMenu = MenuButton("Optymalizacje");
-            Button settingsMenu = MenuButton("Ustawienia");
+            Button playMenu = CreateMenuButton("Graj");
+            Button modsMenu = CreateMenuButton("Mody (Modrinth)");
+            Button optimizationMenu = CreateMenuButton("Optymalizacje");
+            Button settingsMenu = CreateMenuButton("Ustawienia");
 
             modsMenu.Click += OpenMods;
             optimizationMenu.Click += OpenOptimization;
@@ -68,10 +72,10 @@ namespace VexClient
             title.Height = 65;
             title.Font = new Font("Segoe UI", 24, FontStyle.Bold);
 
-            Panel card = new Panel();
-            card.Dock = DockStyle.Top;
-            card.Height = 115;
-            card.BackColor = Color.FromArgb(29, 29, 39);
+            Panel versionCard = new Panel();
+            versionCard.Dock = DockStyle.Top;
+            versionCard.Height = 115;
+            versionCard.BackColor = Color.FromArgb(29, 29, 39);
 
             Label versionLabel = new Label();
             versionLabel.Text = "Wersja Minecrafta";
@@ -85,25 +89,30 @@ namespace VexClient
             versions.Items.Add("1.21.11");
             versions.SelectedIndex = 0;
 
-            Button fabric = ActionButton("Fabric", 110);
+            Button fabric = CreateActionButton("Fabric", 110);
             fabric.Location = new Point(265, 47);
             fabric.Click += delegate
             {
-                fabric.Text = fabric.Text == "Fabric"
-                    ? "Vanilla"
-                    : "Fabric";
+                if (fabric.Text == "Fabric")
+                {
+                    fabric.Text = "Vanilla";
+                }
+                else
+                {
+                    fabric.Text = "Fabric";
+                }
             };
 
-            Button folder = ActionButton("Folder gry", 120);
+            Button folder = CreateActionButton("Folder gry", 120);
             folder.Location = new Point(390, 47);
             folder.Click += OpenFolder;
 
-            card.Controls.Add(versionLabel);
-            card.Controls.Add(versions);
-            card.Controls.Add(fabric);
-            card.Controls.Add(folder);
+            versionCard.Controls.Add(versionLabel);
+            versionCard.Controls.Add(versions);
+            versionCard.Controls.Add(fabric);
+            versionCard.Controls.Add(folder);
 
-            Button play = ActionButton("GRAJ", 240);
+            Button play = CreateActionButton("GRAJ", 240);
             play.Dock = DockStyle.Bottom;
             play.Height = 64;
             play.Font = new Font("Segoe UI", 16, FontStyle.Bold);
@@ -121,7 +130,7 @@ namespace VexClient
 
             content.Controls.Add(play);
             content.Controls.Add(status);
-            content.Controls.Add(card);
+            content.Controls.Add(versionCard);
             content.Controls.Add(title);
 
             Controls.Add(content);
@@ -159,12 +168,40 @@ namespace VexClient
         {
             Directory.CreateDirectory(modsFolder);
 
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = modsFolder,
-                UseShellExecute = true
-            });
+            ProcessStartInfo info = new ProcessStartInfo();
+            info.FileName = modsFolder;
+            info.UseShellExecute = true;
+
+            Process.Start(info);
         }
 
-        private static Button MenuButton(string text)
-       
+        private static Button CreateMenuButton(string text)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.Dock = DockStyle.Top;
+            button.Height = 48;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = Color.FromArgb(24, 24, 32);
+            button.ForeColor = Color.White;
+            button.TextAlign = ContentAlignment.MiddleLeft;
+            return button;
+        }
+
+        private static Button CreateActionButton(
+            string text,
+            int width)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.Width = width;
+            button.Height = 36;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = Color.FromArgb(132, 72, 210);
+            button.ForeColor = Color.White;
+            return button;
+        }
+    }
+}
