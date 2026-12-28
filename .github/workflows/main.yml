@@ -1,0 +1,55 @@
+name: Build Vex Client
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Pobierz projekt
+        uses: actions/checkout@v4
+
+      - name: Zainstaluj Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Zbuduj launcher
+        shell: cmd
+        run: |
+          if exist launcher\VexClientLauncher.sln (
+            dotnet publish launcher\VexClientLauncher.sln ^
+              --configuration Release ^
+              --runtime win-x64 ^
+              --self-contained true ^
+              -p:PublishSingleFile=true ^
+              -p:IncludeNativeLibrariesForSelfExtract=true ^
+              -o publish
+          )
+
+      - name: Zbuduj mod Fabric
+        shell: cmd
+        run: |
+          if exist client-mod\gradlew.bat (
+            cd client-mod
+            call gradlew.bat build
+          )
+
+      - name: Przygotuj paczkę
+        shell: cmd
+        run: |
+          mkdir release
+          if exist publish\VexClientLauncher.exe copy publish\VexClientLauncher.exe release\VexClient.exe
+          if exist client-mod\build\libs copy client-mod\build\libs\*.jar release\
+
+      - name: Udostępnij pliki
+        uses: actions/upload-artifact@v4
+        with:
+          name: VexClient-Windows
+          path: release
