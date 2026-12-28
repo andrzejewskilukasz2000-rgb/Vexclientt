@@ -1,55 +1,62 @@
 name: Build Vex Client
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Budowanie VexClient.exe
     runs-on: windows-latest
 
     steps:
-      - name: Pobierz projekt
+      - name: Pobierz pliki projektu
         uses: actions/checkout@v4
 
-      - name: Zainstaluj Java
-        uses: actions/setup-java@v4
+      - name: Zainstaluj .NET
+        uses: actions/setup-dotnet@v4
         with:
-          distribution: temurin
-          java-version: "21"
+          dotnet-version: "8.0.x"
 
-      - name: Zbuduj launcher
-        shell: cmd
+      - name: Przywróć zależności
+        run: dotnet restore launcher/VexClientLauncher.csproj
+
+      - name: Zbuduj pojedynczy plik EXE
+        run: >
+          dotnet publish launcher/VexClientLauncher.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          --output publish
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None
+          -p:DebugSymbols=false
+
+      - name: Zmień nazwę programu
+        shell: pwsh
         run: |
-          if exist launcher\VexClientLauncher.sln (
-            dotnet publish launcher\VexClientLauncher.sln ^
-              --configuration Release ^
-              --runtime win-x64 ^
-              --self-contained true ^
-              -p:PublishSingleFile=true ^
-              -p:IncludeNativeLibrariesForSelfExtract=true ^
-              -o publish
-          )
+          if (Test-Path "publish\VexClient.exe") {
+            Rename-Item "publish\VexClient.exe" "VexClient.exe"
+          } else {
+            throw "Nie znaleziono pliku publish\VexClient.exe"
+          }
 
-      - name: Zbuduj mod Fabric
-        shell: cmd
+      - name: Utwórz paczkę
+        shell: pwsh
         run: |
-          if exist client-mod\gradlew.bat (
-            cd client-mod
-            call gradlew.bat build
-          )
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item "publish\VexClient.exe" "release\VexClient.exe"
 
-      - name: Przygotuj paczkę
-        shell: cmd
-        run: |
-          mkdir release
-          if exist publish\VexClientLauncher.exe copy publish\VexClientLauncher.exe release\VexClient.exe
-          if exist client-mod\build\libs copy client-mod\build\libs\*.jar release\
-
-      - name: Udostępnij pliki
+      - name: Udostępnij VexClient.exe
         uses: actions/upload-artifact@v4
         with:
           name: VexClient-Windows
-          path: release
+          path: release/VexClient.exe
+          if-no-files-found: error
