@@ -3,197 +3,133 @@ using System.Windows.Forms;
 
 namespace VexClient;
 
-internal sealed class ModsForm : Form
+internal sealed partial class MainForm : Form
 {
-    private readonly ModrinthApi _api;
+    private readonly ModrinthApi _modrinth;
     private readonly string _gameVersion;
     private readonly string _modsDirectory;
 
-    private readonly TextBox _searchBox;
-    private readonly Button _searchButton;
-    private readonly Button _installButton;
-    private readonly ListView _results;
     private readonly Label _statusLabel;
+    private readonly ComboBox _versionBox;
+    private readonly Button _loaderButton;
 
-    public ModsForm(
-        ModrinthApi api,
-        string gameVersion,
-        string modsDirectory)
+    public MainForm()
     {
-        _api = api;
-        _gameVersion = gameVersion;
-        _modsDirectory = modsDirectory;
+        _modrinth = new ModrinthApi();
+        _gameVersion = "1.21.11";
+        _modsDirectory = Path.Combine(
+            Environment.GetFolderPath(
+                Environment.SpecialFolder.ApplicationData),
+            ".vexclient",
+            "instances",
+            "fabric",
+            "mods");
 
-        Text = $"Vex Client — Mody Modrinth ({gameVersion})";
-        StartPosition = FormStartPosition.CenterParent;
-        Width = 920;
-        Height = 620;
-        MinimumSize = new Size(720, 480);
+        Text = "VEX CLIENT 1.0.0";
+        StartPosition = FormStartPosition.CenterScreen;
+        Width = 1050;
+        Height = 680;
+        MinimumSize = new Size(900, 580);
         BackColor = Color.FromArgb(18, 18, 24);
         ForeColor = Color.White;
+        Font = new Font("Segoe UI", 10F);
 
-        var titleLabel = new Label
+        var sidebar = new Panel
         {
-            Text = $"MODY MODRINTH  •  {_gameVersion}",
-            Dock = DockStyle.Top,
-            Height = 58,
-            Padding = new Padding(20, 16, 0, 0),
-            Font = new Font("Segoe UI", 15F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(190, 120, 255)
+            Dock = DockStyle.Left,
+            Width = 220,
+            BackColor = Color.FromArgb(24, 24, 32),
+            Padding = new Padding(18, 24, 18, 18)
         };
 
-        var searchPanel = new Panel
+        var logo = new Label
         {
+            Text = "VEX CLIENT",
             Dock = DockStyle.Top,
             Height = 62,
-            Padding = new Padding(20, 10, 20, 10),
-            BackColor = Color.FromArgb(25, 25, 33)
+            Font = new Font("Segoe UI", 18F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(190, 120, 255),
+            TextAlign = ContentAlignment.MiddleCenter
         };
 
-        _searchButton = new Button
+        var playNavigation = CreateNavigationButton(
+            "Graj",
+            true);
+
+        var modsNavigation = CreateNavigationButton(
+            "Mody (Modrinth)",
+            false);
+
+        var optimizationNavigation = CreateNavigationButton(
+            "Optymalizacje",
+            false);
+
+        var settingsNavigation = CreateNavigationButton(
+            "Ustawienia",
+            false);
+
+        playNavigation.Click += (_, _) =>
         {
-            Text = "SZUKAJ",
-            Dock = DockStyle.Right,
-            Width = 120,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(132, 72, 210),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            Cursor = Cursors.Hand
+            _statusLabel.Text = "Gotowy";
         };
 
-        _searchButton.FlatAppearance.BorderSize = 0;
-        _searchButton.Click += async (_, _) => await SearchAsync();
-
-        _searchBox = new TextBox
+        modsNavigation.Click += (_, _) =>
         {
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 10, 0),
-            Font = new Font("Segoe UI", 11F),
-            BackColor = Color.FromArgb(39, 39, 50),
-            ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            PlaceholderText = "Wpisz nazwę moda..."
+            using var modsWindow = new ModsForm(
+                _modrinth,
+                _gameVersion,
+                _modsDirectory);
+
+            modsWindow.ShowDialog(this);
         };
 
-        _searchBox.KeyDown += async (_, eventArgs) =>
-        {
-            if (eventArgs.KeyCode != Keys.Enter)
-                return;
-
-            eventArgs.SuppressKeyPress = true;
-            await SearchAsync();
-        };
-
-        searchPanel.Controls.Add(_searchBox);
-        searchPanel.Controls.Add(_searchButton);
-
-        _results = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            MultiSelect = false,
-            HideSelection = false,
-            GridLines = false,
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(29, 29, 38),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 9.5F)
-        };
-
-        _results.Columns.Add("Nazwa moda", 220);
-        _results.Columns.Add("Opis", 430);
-        _results.Columns.Add("Pobrania", 120);
-        _results.Columns.Add("Status", 100);
-
-        _results.DoubleClick += async (_, _) =>
-        {
-            await InstallSelectedAsync();
-        };
-
-        var bottomPanel = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 68,
-            Padding = new Padding(20, 12, 20, 12),
-            BackColor = Color.FromArgb(25, 25, 33)
-        };
-
-        _installButton = new Button
-        {
-            Text = "POBIERZ WYBRANY",
-            Dock = DockStyle.Right,
-            Width = 180,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(132, 72, 210),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            Cursor = Cursors.Hand
-        };
-
-        _installButton.FlatAppearance.BorderSize = 0;
-        _installButton.Click += async (_, _) =>
-        {
-            await InstallSelectedAsync();
-        };
-
-        _statusLabel = new Label
-        {
-            Text = "Wpisz nazwę moda i kliknij „SZUKAJ”.",
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.FromArgb(170, 170, 180),
-            Padding = new Padding(0, 0, 15, 0)
-        };
-
-        bottomPanel.Controls.Add(_statusLabel);
-        bottomPanel.Controls.Add(_installButton);
-
-        Controls.Add(_results);
-        Controls.Add(bottomPanel);
-        Controls.Add(searchPanel);
-        Controls.Add(titleLabel);
-    }
-
-    private async Task SearchAsync()
-    {
-        var query = _searchBox.Text.Trim();
-
-        if (query.Length < 2)
+        optimizationNavigation.Click += (_, _) =>
         {
             _statusLabel.Text =
-                "Wpisz co najmniej dwa znaki.";
-            return;
-        }
+                "Optymalizacje będą dostępne w kolejnym module.";
+        };
 
-        try
+        settingsNavigation.Click += (_, _) =>
         {
-            SetBusy(true);
-            _results.Items.Clear();
-            _statusLabel.Text = "Wyszukiwanie modów Modrinth...";
+            _statusLabel.Text =
+                "Ustawienia będą dostępne w kolejnym module.";
+        };
 
-            var mods = await _api.SearchAsync(
-                query,
-                _gameVersion);
+        sidebar.Controls.Add(settingsNavigation);
+        sidebar.Controls.Add(optimizationNavigation);
+        sidebar.Controls.Add(modsNavigation);
+        sidebar.Controls.Add(playNavigation);
+        sidebar.Controls.Add(logo);
 
-            foreach (var mod in mods)
-            {
-                var description = mod.Description
-                    .Replace("\r", " ")
-                    .Replace("\n", " ")
-                    .Trim();
+        var content = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(18, 18, 24),
+            Padding = new Padding(34)
+        };
 
-                if (description.Length > 100)
-                    description = description[..100] + "...";
+        var heading = new Label
+        {
+            Text = "Graj",
+            Dock = DockStyle.Top,
+            Height = 58,
+            Font = new Font("Segoe UI", 24F, FontStyle.Bold),
+            ForeColor = Color.White
+        };
 
-                var item = new ListViewItem(mod.Title);
-                item.SubItems.Add(description);
-                item.SubItems.Add(mod.Downloads.ToString("N0"));
-                item.SubItems.Add("Dostępny");
-                item.Tag = mod;
+        var accountCard = CreateCard(82);
 
-                _results.Items.Add(item);
-            }
+        var accountLabel = new Label
+        {
+            Text = "Nie zalogowano",
+            AutoSize = true,
+            Location = new Point(20, 25),
+            Font = new Font("Segoe UI", 11F, FontStyle.Bold),
+            ForeColor = Color.White
+        };
 
-            _statusLabel.Text
+        var loginButton = CreateActionButton(
+            "Zaloguj przez Microsoft",
+            210);
+
+        loginButton.Anchor = AnchorStyles.Top | AnchorStyles.Right
