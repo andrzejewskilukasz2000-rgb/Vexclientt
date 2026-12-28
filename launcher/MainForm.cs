@@ -87,5 +87,6 @@ modsButton.Click += async (_, _) =>
     }
 };
 
-Controls.Add(modsButton);
+Controls.Add(modsButton);private readonly ModrinthApi _modrinth = new();
+
 
