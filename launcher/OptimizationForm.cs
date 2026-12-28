@@ -1,216 +1,242 @@
+using System;
 using System.Drawing;
+using System.IO;
 using System.Text.Json;
 using System.Windows.Forms;
 
-namespace VexClient;
-
-internal sealed class OptimizationForm : Form
+namespace VexClient
 {
-    private readonly TrackBar _ramBar;
-    private readonly Label _ramLabel;
-    private readonly ComboBox _profileBox;
-    private readonly CheckBox _g1Check;
-    private readonly CheckBox _aikarCheck;
-    private readonly CheckBox _vulkanCheck;
-    private readonly string _configPath;
-
-    public OptimizationForm()
+    internal sealed class OptimizationForm : Form
     {
-        _configPath = Path.Combine(
-            Environment.GetFolderPath(
-                Environment.SpecialFolder.ApplicationData),
-            ".vexclient",
-            "settings.json");
+        private readonly TrackBar _ramBar;
+        private readonly Label _ramLabel;
+        private readonly ComboBox _profileBox;
+        private readonly CheckBox _g1Check;
+        private readonly CheckBox _aikarCheck;
+        private readonly CheckBox _vulkanCheck;
+        private readonly string _settingsPath;
 
-        Text = "Vex Client - Optymalizacje";
-        ClientSize = new Size(620, 520);
-        MinimumSize = new Size(620, 520);
-        StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(18, 18, 24);
-        ForeColor = Color.White;
-
-        Label title = new Label
+        public OptimizationForm()
         {
-            Text = "OPTYMALIZACJE",
-            Dock = DockStyle.Top,
-            Height = 65,
-            Padding = new Padding(24, 20, 0, 0),
-            Font = new Font("Segoe UI", 20F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(190, 120, 255)
-        };
+            string appData = Environment.GetFolderPath(
+                Environment.SpecialFolder.ApplicationData);
 
-        Label profileLabel = new Label
+            _settingsPath = Path.Combine(
+                appData,
+                ".vexclient",
+                "settings.json");
+
+            Text = "Vex Client - Optymalizacje";
+            ClientSize = new Size(620, 520);
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Color.FromArgb(18, 18, 24);
+            ForeColor = Color.White;
+
+            Label title = new Label();
+            title.Text = "OPTYMALIZACJE";
+            title.Dock = DockStyle.Top;
+            title.Height = 70;
+            title.Padding = new Padding(25, 20, 0, 0);
+            title.Font = new Font(
+                "Segoe UI",
+                20F,
+                FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(190, 120, 255);
+
+            Label profileLabel = new Label();
+            profileLabel.Text = "Profil wydajności";
+            profileLabel.Location = new Point(28, 90);
+            profileLabel.AutoSize = true;
+            profileLabel.ForeColor = Color.LightGray;
+
+            _profileBox = new ComboBox();
+            _profileBox.Location = new Point(28, 117);
+            _profileBox.Width = 250;
+            _profileBox.DropDownStyle =
+                ComboBoxStyle.DropDownList;
+
+            _profileBox.Items.Add("Max FPS");
+            _profileBox.Items.Add("Balans");
+            _profileBox.SelectedIndex = 0;
+            _profileBox.SelectedIndexChanged +=
+                ProfileChanged;
+
+            _ramLabel = new Label();
+            _ramLabel.Text = "Pamięć RAM: 4096 MB";
+            _ramLabel.Location = new Point(28, 175);
+            _ramLabel.AutoSize = true;
+            _ramLabel.ForeColor = Color.LightGray;
+
+            _ramBar = new TrackBar();
+            _ramBar.Location = new Point(24, 202);
+            _ramBar.Width = 520;
+            _ramBar.Minimum = 1024;
+            _ramBar.Maximum = 16384;
+            _ramBar.Value = 4096;
+            _ramBar.TickFrequency = 1024;
+            _ramBar.SmallChange = 512;
+            _ramBar.LargeChange = 1024;
+            _ramBar.Scroll += RamChanged;
+
+            _g1Check = CreateCheckBox(
+                "G1 Garbage Collector",
+                28,
+                270);
+
+            _aikarCheck = CreateCheckBox(
+                "Flagi Aikar",
+                28,
+                310);
+
+            _vulkanCheck = CreateCheckBox(
+                "VulkanMod, jeśli jest zainstalowany",
+                28,
+                350);
+
+            Button save = new Button();
+            save.Text = "ZAPISZ USTAWIENIA";
+            save.Location = new Point(28, 410);
+            save.Width = 230;
+            save.Height = 42;
+            save.FlatStyle = FlatStyle.Flat;
+            save.FlatAppearance.BorderSize = 0;
+            save.BackColor = Color.FromArgb(132, 72, 210);
+            save.ForeColor = Color.White;
+            save.Click += SaveSettings;
+
+            Controls.Add(title);
+            Controls.Add(profileLabel);
+            Controls.Add(_profileBox);
+            Controls.Add(_ramLabel);
+            Controls.Add(_ramBar);
+            Controls.Add(_g1Check);
+            Controls.Add(_aikarCheck);
+            Controls.Add(_vulkanCheck);
+            Controls.Add(save);
+
+            LoadSettings();
+        }
+
+        private CheckBox CreateCheckBox(
+            string text,
+            int left,
+            int top)
         {
-            Text = "Profil wydajności",
-            Location = new Point(28, 88),
-            AutoSize = true,
-            ForeColor = Color.LightGray
-        };
+            CheckBox checkBox = new CheckBox();
+            checkBox.Text = text;
+            checkBox.Location = new Point(left, top);
+            checkBox.AutoSize = true;
+            checkBox.ForeColor = Color.White;
+            checkBox.Checked = true;
+            return checkBox;
+        }
 
-        _profileBox = new ComboBox
+        private void ProfileChanged(
+            object? sender,
+            EventArgs e)
         {
-            Location = new Point(28, 115),
-            Width = 250,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            BackColor = Color.FromArgb(40, 40, 52),
-            ForeColor = Color.White
-        };
+            if (_profileBox.SelectedItem == null)
+                return;
 
-        _profileBox.Items.Add("Max FPS");
-        _profileBox.Items.Add("Balans");
-        _profileBox.SelectedIndex = 0;
-        _profileBox.SelectedIndexChanged += (_, _) => ApplyProfile();
+            string profile =
+                _profileBox.SelectedItem.ToString()
+                ?? "Max FPS";
 
-        _ramLabel = new Label
+            if (profile == "Max FPS")
+            {
+                _ramBar.Value = 4096;
+                _g1Check.Checked = true;
+                _aikarCheck.Checked = true;
+                _vulkanCheck.Checked = true;
+            }
+            else
+            {
+                _ramBar.Value = 3072;
+                _g1Check.Checked = true;
+                _aikarCheck.Checked = false;
+                _vulkanCheck.Checked = false;
+            }
+
+            UpdateRamLabel();
+        }
+
+        private void RamChanged(
+            object? sender,
+            EventArgs e)
         {
-            Text = "Pamięć RAM: 4096 MB",
-            Location = new Point(28, 175),
-            AutoSize = true,
-            ForeColor = Color.LightGray
-        };
+            UpdateRamLabel();
+        }
 
-        _ramBar = new TrackBar
-        {
-            Location = new Point(24, 202),
-            Width = 520,
-            Minimum = 1024,
-            Maximum = 16384,
-            Value = 4096,
-            TickFrequency = 1024,
-            SmallChange = 512,
-            LargeChange = 1024
-        };
-
-        _ramBar.Scroll += (_, _) =>
+        private void UpdateRamLabel()
         {
             _ramLabel.Text =
-                "Pamięć RAM: " + _ramBar.Value + " MB";
-        };
-
-        _g1Check = CreateCheckBox(
-            "G1 Garbage Collector",
-            28,
-            270);
-
-        _aikarCheck = CreateCheckBox(
-            "Flagi Aikar",
-            28,
-            310);
-
-        _vulkanCheck = CreateCheckBox(
-            "VulkanMod, jeśli jest zainstalowany",
-            28,
-            350);
-
-        Button save = new Button
-        {
-            Text = "ZAPISZ USTAWIENIA",
-            Location = new Point(28, 410),
-            Width = 230,
-            Height = 42,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(132, 72, 210),
-            ForeColor = Color.White
-        };
-
-        save.FlatAppearance.BorderSize = 0;
-        save.Click += (_, _) => SaveSettings();
-
-        Controls.Add(title);
-        Controls.Add(profileLabel);
-        Controls.Add(_profileBox);
-        Controls.Add(_ramLabel);
-        Controls.Add(_ramBar);
-        Controls.Add(_g1Check);
-        Controls.Add(_aikarCheck);
-        Controls.Add(_vulkanCheck);
-        Controls.Add(save);
-
-        LoadSettings();
-    }
-
-    private CheckBox CreateCheckBox(
-        string text,
-        int left,
-        int top)
-    {
-        return new CheckBox
-        {
-            Text = text,
-            Location = new Point(left, top),
-            AutoSize = true,
-            ForeColor = Color.White,
-            Checked = true
-        };
-    }
-
-    private void ApplyProfile()
-    {
-        if (_profileBox.SelectedItem is not string profile)
-            return;
-
-        if (profile == "Max FPS")
-        {
-            _ramBar.Value = 4096;
-            _g1Check.Checked = true;
-            _aikarCheck.Checked = true;
-            _vulkanCheck.Checked = true;
-        }
-        else
-        {
-            _ramBar.Value = 3072;
-            _g1Check.Checked = true;
-            _aikarCheck.Checked = false;
-            _vulkanCheck.Checked = false;
+                "Pamięć RAM: " +
+                _ramBar.Value +
+                " MB";
         }
 
-        _ramLabel.Text =
-            "Pamięć RAM: " + _ramBar.Value + " MB";
-    }
-
-    private void SaveSettings()
-    {
-        Directory.CreateDirectory(
-            Path.GetDirectoryName(_configPath)!);
-
-        LauncherSettings settings = new LauncherSettings
+        private void SaveSettings(
+            object? sender,
+            EventArgs e)
         {
-            RamMb = _ramBar.Value,
-            Profile = _profileBox.SelectedItem?.ToString() ?? "Max FPS",
-            UseG1Gc = _g1Check.Checked,
-            UseAikar = _aikarCheck.Checked,
-            UseVulkan = _vulkanCheck.Checked
-        };
+            string folder =
+                Path.GetDirectoryName(_settingsPath)
+                ?? throw new InvalidOperationException(
+                    "Nie można utworzyć folderu ustawień.");
 
-        JsonSerializerOptions options = new JsonSerializerOptions
+            Directory.CreateDirectory(folder);
+
+            LauncherSettings settings =
+                ReadSettings();
+
+            settings.RamMb = _ramBar.Value;
+            settings.Profile =
+                _profileBox.SelectedItem?.ToString()
+                ?? "Max FPS";
+            settings.UseG1Gc = _g1Check.Checked;
+            settings.UseAikar = _aikarCheck.Checked;
+            settings.UseVulkan = _vulkanCheck.Checked;
+
+            JsonSerializerOptions options =
+                new JsonSerializerOptions();
+
+            options.WriteIndented = true;
+
+            string json =
+                JsonSerializer.Serialize(settings, options);
+
+            File.WriteAllText(_settingsPath, json);
+
+            MessageBox.Show(
+                "Ustawienia zostały zapisane.",
+                "Vex Client",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        private LauncherSettings ReadSettings()
         {
-            WriteIndented = true
-        };
+            if (!File.Exists(_settingsPath))
+                return new LauncherSettings();
 
-        File.WriteAllText(
-            _configPath,
-            JsonSerializer.Serialize(settings, options));
+            try
+            {
+                string json =
+                    File.ReadAllText(_settingsPath);
 
-        MessageBox.Show(
-            "Ustawienia zostały zapisane.",
-            "Vex Client",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
-    }
+                return JsonSerializer.Deserialize<LauncherSettings>(
+                    json)
+                    ?? new LauncherSettings();
+            }
+            catch
+            {
+                return new LauncherSettings();
+            }
+        }
 
-    private void LoadSettings()
-    {
-        if (!File.Exists(_configPath))
-            return;
-
-        try
+        private void LoadSettings()
         {
-            string json = File.ReadAllText(_configPath);
-            LauncherSettings? settings =
-                JsonSerializer.Deserialize<LauncherSettings>(json);
-
-            if (settings == null)
-                return;
+            LauncherSettings settings = ReadSettings();
 
             _ramBar.Value = Math.Clamp(
                 settings.RamMb,
@@ -218,25 +244,31 @@ internal sealed class OptimizationForm : Form
                 _ramBar.Maximum);
 
             _profileBox.SelectedItem = settings.Profile;
+
+            if (_profileBox.SelectedIndex < 0)
+                _profileBox.SelectedIndex = 0;
+
             _g1Check.Checked = settings.UseG1Gc;
             _aikarCheck.Checked = settings.UseAikar;
             _vulkanCheck.Checked = settings.UseVulkan;
 
-            _ramLabel.Text =
-                "Pamięć RAM: " + _ramBar.Value + " MB";
-        }
-        catch
-        {
-            ApplyProfile();
+            UpdateRamLabel();
         }
     }
-}
 
-internal sealed class LauncherSettings
-{
-    public int RamMb { get; set; } = 4096;
-    public string Profile { get; set; } = "Max FPS";
-    public bool UseG1Gc { get; set; } = true;
-    public bool UseAikar { get; set; } = true;
-    public bool UseVulkan { get; set; } = false;
+    internal sealed class LauncherSettings
+    {
+        public int RamMb { get; set; } = 4096;
+
+        public string Profile { get; set; } =
+            "Max FPS";
+
+        public bool UseG1Gc { get; set; } = true;
+
+        public bool UseAikar { get; set; } = true;
+
+        public bool UseVulkan { get; set; } = false;
+
+        public bool MinimizeOnPlay { get; set; } = false;
+    }
 }
