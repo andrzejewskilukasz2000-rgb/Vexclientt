@@ -7,8 +7,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
-        using var form = new MainForm();
-        Application.Run(form);
+        using var mainForm = new MainForm();
+        Application.Run(mainForm);
     }
 }
-
