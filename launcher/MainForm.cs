@@ -6,133 +6,222 @@ namespace VexClient;
 
 internal sealed class MainForm : Form
 {
-    private readonly ModrinthApi _modrinth = new();
-    private readonly Label _statusLabel = new();
-    private readonly ComboBox _versionBox = new();
-    private readonly Button _loaderButton = new();
-
-    private readonly string _modsDirectory = Path.Combine(
-        Environment.GetFolderPath(
-            Environment.SpecialFolder.ApplicationData),
-        ".vexclient", "instances", "fabric", "mods");
+    private readonly ModrinthApi _modrinth;
+    private readonly Label _statusLabel;
+    private readonly ComboBox _versionBox;
+    private readonly Button _loaderButton;
+    private readonly string _modsDirectory;
 
     public MainForm()
     {
+        _modrinth = new ModrinthApi();
+        _statusLabel = new Label();
+        _versionBox = new ComboBox();
+        _loaderButton = new Button();
+
+        _modsDirectory = Path.Combine(
+            Environment.GetFolderPath(
+                Environment.SpecialFolder.ApplicationData),
+            ".vexclient",
+            "instances",
+            "fabric",
+            "mods");
+
         Text = "VEX CLIENT 1.0.0";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1050, 680);
         MinimumSize = new Size(900, 580);
         BackColor = Color.FromArgb(18, 18, 24);
         ForeColor = Color.White;
+        Font = new Font("Segoe UI", 10F);
 
-        var sidebar = new Panel
+        Panel sidebar = new Panel();
+        sidebar.Dock = DockStyle.Left;
+        sidebar.Width = 220;
+        sidebar.BackColor = Color.FromArgb(24, 24, 32);
+        sidebar.Padding = new Padding(18);
+
+        Label logo = new Label();
+        logo.Text = "VEX CLIENT";
+        logo.Dock = DockStyle.Top;
+        logo.Height = 70;
+        logo.TextAlign = ContentAlignment.MiddleCenter;
+        logo.Font = new Font("Segoe UI", 18F, FontStyle.Bold);
+        logo.ForeColor = Color.FromArgb(190, 120, 255);
+
+        Button playNavigation = CreateNavigationButton("Graj");
+        Button modsNavigation = CreateNavigationButton("Mody (Modrinth)");
+        Button optimizationNavigation = CreateNavigationButton("Optymalizacje");
+        Button settingsNavigation = CreateNavigationButton("Ustawienia");
+
+        modsNavigation.Click += OpenMods;
+        optimizationNavigation.Click += delegate
         {
-            Dock = DockStyle.Left,
-            Width = 220,
-            BackColor = Color.FromArgb(24, 24, 32),
-            Padding = new Padding(18)
+            _statusLabel.Text = "Optymalizacje będą dostępne później.";
+        };
+        settingsNavigation.Click += delegate
+        {
+            _statusLabel.Text = "Ustawienia będą dostępne później.";
         };
 
-        var logo = new Label
-        {
-            Text = "VEX CLIENT",
-            Dock = DockStyle.Top,
-            Height = 70,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            ForeColor = Color.FromArgb(190, 120, 255)
-        };
-
-        var play = NavButton("Graj");
-        var mods = NavButton("Mody (Modrinth)");
-        var optimization = NavButton("Optymalizacje");
-        var settings = NavButton("Ustawienia");
-
-        mods.Click += (_, _) =>
-        {
-            using var window = new ModsForm(
-                _modrinth,
-                "1.21.11",
-                _modsDirectory);
-
-            window.ShowDialog(this);
-        };
-
-        optimization.Click += (_, _) =>
-            _statusLabel.Text = "Optymalizacje są jeszcze niedostępne.";
-
-        settings.Click += (_, _) =>
-            _statusLabel.Text = "Ustawienia są jeszcze niedostępne.";
-
-        sidebar.Controls.Add(settings);
-        sidebar.Controls.Add(optimization);
-        sidebar.Controls.Add(mods);
-        sidebar.Controls.Add(play);
+        sidebar.Controls.Add(settingsNavigation);
+        sidebar.Controls.Add(optimizationNavigation);
+        sidebar.Controls.Add(modsNavigation);
+        sidebar.Controls.Add(playNavigation);
         sidebar.Controls.Add(logo);
 
-        var content = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(34),
-            BackColor = Color.FromArgb(18, 18, 24)
-        };
+        Panel content = new Panel();
+        content.Dock = DockStyle.Fill;
+        content.Padding = new Padding(34);
+        content.BackColor = Color.FromArgb(18, 18, 24);
 
-        var title = new Label
-        {
-            Text = "Graj",
-            Dock = DockStyle.Top,
-            Height = 65,
-            Font = new Font("Segoe UI", 24, FontStyle.Bold)
-        };
+        Label title = new Label();
+        title.Text = "Graj";
+        title.Dock = DockStyle.Top;
+        title.Height = 65;
+        title.Font = new Font("Segoe UI", 24F, FontStyle.Bold);
 
-        var account = Card(82);
-        var accountName = new Label
-        {
-            Text = "Nie zalogowano",
-            Location = new Point(20, 25),
-            AutoSize = true,
-            Font = new Font("Segoe UI", 11, FontStyle.Bold)
-        };
+        Panel account = CreateCard(82);
 
-        var login = ActionButton(
+        Label accountName = new Label();
+        accountName.Text = "Nie zalogowano";
+        accountName.Location = new Point(20, 25);
+        accountName.AutoSize = true;
+        accountName.Font = new Font("Segoe UI", 11F, FontStyle.Bold);
+
+        Button login = CreateActionButton(
             "Zaloguj przez Microsoft",
             210);
 
-        login.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         login.Location = new Point(500, 22);
-        login.Click += (_, _) =>
-            accountName.Text = "Logowanie będzie dostępne w następnej wersji.";
+        login.Click += delegate
+        {
+            accountName.Text = "Logowanie będzie dostępne później.";
+        };
 
         account.Controls.Add(accountName);
         account.Controls.Add(login);
 
-        var version = Card(112);
+        Panel version = CreateCard(112);
 
-        version.Controls.Add(new Label
-        {
-            Text = "Wersja Minecrafta",
-            Location = new Point(20, 15),
-            AutoSize = true,
-            ForeColor = Color.LightGray
-        });
+        Label versionTitle = new Label();
+        versionTitle.Text = "Wersja Minecrafta";
+        versionTitle.Location = new Point(20, 15);
+        versionTitle.AutoSize = true;
+        versionTitle.ForeColor = Color.LightGray;
 
         _versionBox.Location = new Point(20, 48);
         _versionBox.Size = new Size(230, 30);
         _versionBox.DropDownStyle = ComboBoxStyle.DropDownList;
         _versionBox.Items.Add("1.21.11");
         _versionBox.SelectedIndex = 0;
+        _versionBox.BackColor = Color.FromArgb(40, 40, 52);
+        _versionBox.ForeColor = Color.White;
 
         _loaderButton.Text = "Fabric";
         _loaderButton.Size = new Size(110, 34);
         _loaderButton.Location = new Point(265, 47);
-        _loaderButton.Click += (_, _) =>
-            _loaderButton.Text =
-                _loaderButton.Text == "Fabric" ? "Vanilla" : "Fabric";
-
-        var folder = ActionButton("Folder gry", 120);
-        folder.Location = new Point(390, 47);
-        folder.Click += (_, _) =>
+        _loaderButton.FlatStyle = FlatStyle.Flat;
+        _loaderButton.BackColor = Color.FromArgb(55, 55, 70);
+        _loaderButton.ForeColor = Color.White;
+        _loaderButton.Click += delegate
         {
-            Directory.CreateDirectory(_modsDirectory);
-            Process.Start(new ProcessStartInfo
-           _
+            _loaderButton.Text =
+                _loaderButton.Text == "Fabric"
+                    ? "Vanilla"
+                    : "Fabric";
+        };
+
+        Button folder = CreateActionButton("Folder gry", 120);
+        folder.Location = new Point(390, 47);
+        folder.Click += OpenModsFolder;
+
+        version.Controls.Add(versionTitle);
+        version.Controls.Add(_versionBox);
+        version.Controls.Add(_loaderButton);
+        version.Controls.Add(folder);
+
+        Button playButton = CreateActionButton("GRAJ", 240);
+        playButton.Height = 64;
+        playButton.Dock = DockStyle.Bottom;
+        playButton.Font = new Font("Segoe UI", 16F, FontStyle.Bold);
+        playButton.Click += delegate
+        {
+            _statusLabel.Text = "Uruchamianie gry będzie dostępne później.";
+        };
+
+        _statusLabel.Text = "Gotowy";
+        _statusLabel.Dock = DockStyle.Bottom;
+        _statusLabel.Height = 38;
+        _statusLabel.ForeColor = Color.LightGray;
+
+        content.Controls.Add(playButton);
+        content.Controls.Add(_statusLabel);
+        content.Controls.Add(version);
+        content.Controls.Add(account);
+        content.Controls.Add(title);
+
+        Controls.Add(content);
+        Controls.Add(sidebar);
+    }
+
+    private void OpenMods(object? sender, EventArgs e)
+    {
+        using (ModsForm window = new ModsForm(
+            _modrinth,
+            "1.21.11",
+            _modsDirectory))
+        {
+            window.ShowDialog(this);
+        }
+    }
+
+    private void OpenModsFolder(object? sender, EventArgs e)
+    {
+        Directory.CreateDirectory(_modsDirectory);
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = _modsDirectory,
+            UseShellExecute = true
+        });
+    }
+
+    private static Panel CreateCard(int height)
+    {
+        Panel panel = new Panel();
+        panel.Dock = DockStyle.Top;
+        panel.Height = height;
+        panel.BackColor = Color.FromArgb(29, 29, 39);
+        return panel;
+    }
+
+    private static Button CreateNavigationButton(string text)
+    {
+        Button button = new Button();
+        button.Text = text;
+        button.Dock = DockStyle.Top;
+        button.Height = 48;
+        button.FlatStyle = FlatStyle.Flat;
+        button.BackColor = Color.FromArgb(24, 24, 32);
+        button.ForeColor = Color.White;
+        button.TextAlign = ContentAlignment.MiddleLeft;
+        button.FlatAppearance.BorderSize = 0;
+        return button;
+    }
+
+    private static Button CreateActionButton(
+        string text,
+        int width)
+    {
+        Button button = new Button();
+        button.Text = text;
+        button.Width = width;
+        button.Height = 36;
+        button.FlatStyle = FlatStyle.Flat;
+        button.BackColor = Color.FromArgb(132, 72, 210);
+        button.ForeColor = Color.White;
+        button.FlatAppearance.BorderSize = 0;
+        return button;
+    }
+}
