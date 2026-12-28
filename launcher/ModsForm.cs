@@ -1,205 +1,222 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Drawing;
+using System.Windows.Forms;
 
 namespace VexClient;
 
-internal sealed class ModrinthApi
+internal sealed class ModsForm : Form
 {
-    private readonly HttpClient _httpClient = new()
-    {
-        BaseAddress = new Uri("https://api.modrinth.com/v2/"),
-        Timeout = TimeSpan.FromSeconds(60)
-    };
+    private readonly ModrinthApi _api;
+    private readonly string _version;
+    private readonly string _directory;
+    private readonly TextBox _search;
+    private readonly Button _searchButton;
+    private readonly Button _downloadButton;
+    private readonly ListView _list;
+    private readonly Label _status;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
-    public ModrinthApi()
-    {
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "VexClient/1.0");
-    }
-
-    public async Task<IReadOnlyList<ModrinthProject>> SearchAsync(
-        string query,
+    public ModsForm(
+        ModrinthApi api,
         string gameVersion,
-        CancellationToken cancellationToken = default)
+        string modsDirectory)
     {
-        var encodedQuery = Uri.EscapeDataString(query.Trim());
-        var facets = Uri.EscapeDataString(
-            $"[[\"project_type:mod\"],[\"versions:{gameVersion}\"],[\"categories:fabric\"]]");
+        _api = api;
+        _version = gameVersion;
+        _directory = modsDirectory;
 
-        var requestUrl =
-            $"search?query={encodedQuery}&facets={facets}&limit=30";
+        Text = "Vex Client - Mody Modrinth";
+        Width = 900;
+        Height = 600;
+        StartPosition = FormStartPosition.CenterParent;
+        BackColor = Color.FromArgb(18, 18, 24);
+        ForeColor = Color.White;
 
-        using var response = await _httpClient.GetAsync(
-            requestUrl,
-            cancellationToken);
+        Label title = new Label
+        {
+            Text = "MODY MODRINTH - " + _version,
+            Dock = DockStyle.Top,
+            Height = 55,
+            Padding = new Padding(20, 15, 0, 0),
+            Font = new Font("Segoe UI", 15, FontStyle.Bold),
+            ForeColor = Color.FromArgb(190, 120, 255)
+        };
 
-        response.EnsureSuccessStatusCode();
+        Panel top = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 58,
+            Padding = new Padding(20, 10, 20, 10)
+        };
 
-        await using var stream =
-            await response.Content.ReadAsStreamAsync(cancellationToken);
+        _searchButton = Button("SZUKAJ", 120);
+        _searchButton.Dock = DockStyle.Right;
+        _searchButton.Click += async delegate
+        {
+            await SearchAsync();
+        };
 
-        var result =
-            await JsonSerializer.DeserializeAsync<ModrinthSearchResponse>(
-                stream,
-                JsonOptions,
-                cancellationToken);
+        _search = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(40, 40, 52),
+            ForeColor = Color.White,
+            PlaceholderText = "Wpisz nazwę moda..."
+        };
 
-        return result?.Hits ?? [];
+        _search.KeyDown += async delegate(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                await SearchAsync();
+            }
+        };
+
+        top.Controls.Add(_search);
+        top.Controls.Add(_searchButton);
+
+        _list = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            BackColor = Color.FromArgb(29, 29, 38),
+            ForeColor = Color.White
+        };
+
+        _list.Columns.Add("Nazwa", 220);
+        _list.Columns.Add("Opis", 450);
+        _list.Columns.Add("Pobrania", 120);
+
+        Panel bottom = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 65,
+            Padding = new Padding(20, 12, 20, 12)
+        };
+
+        _downloadButton = Button("POBIERZ", 150);
+        _downloadButton.Dock = DockStyle.Right;
+        _downloadButton.Click += async delegate
+        {
+            await DownloadAsync();
+        };
+
+        _status = new Label
+        {
+            Text = "Wyszukaj mod.",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Color.LightGray
+        };
+
+        bottom.Controls.Add(_status);
+        bottom.Controls.Add(_downloadButton);
+
+        Controls.Add(_list);
+        Controls.Add(bottom);
+        Controls.Add(top);
+        Controls.Add(title);
     }
 
-    public async Task<string> DownloadLatestAsync(
-        string projectId,
-        string gameVersion,
-        string loader,
-        string destinationDirectory,
-        CancellationToken cancellationToken = default)
+    private async Task SearchAsync()
     {
-        var requestUrl =
-            $"project/{Uri.EscapeDataString(projectId)}/version";
-
-        using var response = await _httpClient.GetAsync(
-            requestUrl,
-            cancellationToken);
-
-        response.EnsureSuccessStatusCode();
-
-        await using var stream =
-            await response.Content.ReadAsStreamAsync(cancellationToken);
-
-        var versions =
-            await JsonSerializer.DeserializeAsync<List<ModrinthVersion>>(
-                stream,
-                JsonOptions,
-                cancellationToken) ?? [];
-
-        var selectedVersion = versions
-            .Where(version =>
-                version.GameVersions.Contains(
-                    gameVersion,
-                    StringComparer.OrdinalIgnoreCase))
-            .Where(version =>
-                version.Loaders.Contains(
-                    loader,
-                    StringComparer.OrdinalIgnoreCase))
-            .OrderByDescending(version => version.DatePublished)
-            .FirstOrDefault();
-
-        if (selectedVersion is null)
+        if (_search.Text.Trim().Length < 2)
         {
-            throw new InvalidOperationException(
-                "Nie znaleziono wersji moda dla wybranej wersji Minecrafta.");
-        }
-
-        var file = selectedVersion.Files
-            .FirstOrDefault(item => item.Primary)
-            ?? selectedVersion.Files.FirstOrDefault();
-
-        if (file is null || string.IsNullOrWhiteSpace(file.Url))
-        {
-            throw new InvalidOperationException(
-                "Wybrany mod nie ma dostępnego pliku do pobrania.");
-        }
-
-        Directory.CreateDirectory(destinationDirectory);
-
-        var safeFileName = Path.GetFileName(file.Filename);
-        var filePath = Path.Combine(
-            destinationDirectory,
-            safeFileName);
-
-        using var fileResponse = await _httpClient.GetAsync(
-            file.Url,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-
-        fileResponse.EnsureSuccessStatusCode();
-
-        await using var input =
-            await fileResponse.Content.ReadAsStreamAsync(cancellationToken);
-
-        await using var output = File.Create(filePath);
-        await input.CopyToAsync(output, cancellationToken);
-
-        return filePath;
-    }
-
-    public static void SetEnabled(string filePath, bool enabled)
-    {
-        if (enabled &&
-            filePath.EndsWith(
-                ".jar.disabled",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            File.Move(
-                filePath,
-                filePath[..^".disabled".Length],
-                true);
-
+            _status.Text = "Wpisz co najmniej dwa znaki.";
             return;
         }
 
-        if (!enabled &&
-            filePath.EndsWith(
-                ".jar",
-                StringComparison.OrdinalIgnoreCase))
+        try
         {
-            File.Move(
-                filePath,
-                filePath + ".disabled",
-                true);
+            SetBusy(true);
+            _list.Items.Clear();
+            _status.Text = "Wyszukiwanie...";
+
+            IReadOnlyList<ModrinthProject> mods =
+                await _api.SearchAsync(_search.Text, _version);
+
+            foreach (ModrinthProject mod in mods)
+            {
+                string description = mod.Description
+                    .Replace("\r", " ")
+                    .Replace("\n", " ");
+
+                if (description.Length > 100)
+                    description = description.Substring(0, 100) + "...";
+
+                ListViewItem item = new ListViewItem(mod.Title);
+                item.SubItems.Add(description);
+                item.SubItems.Add(mod.Downloads.ToString("N0"));
+                item.Tag = mod;
+                _list.Items.Add(item);
+            }
+
+            _status.Text = "Znaleziono: " + mods.Count;
+        }
+        catch (Exception error)
+        {
+            _status.Text = "Błąd: " + error.Message;
+        }
+        finally
+        {
+            SetBusy(false);
         }
     }
-}
 
-internal sealed class ModrinthSearchResponse
-{
-    [JsonPropertyName("hits")]
-    public List<ModrinthProject> Hits { get; set; } = [];
-}
+    private async Task DownloadAsync()
+    {
+        if (_list.SelectedItems.Count == 0 ||
+            _list.SelectedItems[0].Tag is not ModrinthProject mod)
+        {
+            _status.Text = "Wybierz mod z listy.";
+            return;
+        }
 
-internal sealed class ModrinthProject
-{
-    [JsonPropertyName("project_id")]
-    public string ProjectId { get; set; } = "";
+        try
+        {
+            SetBusy(true);
+            _status.Text = "Pobieranie...";
 
-    [JsonPropertyName("title")]
-    public string Title { get; set; } = "";
+            string file = await _api.DownloadLatestAsync(
+                mod.ProjectId,
+                _version,
+                "fabric",
+                _directory);
 
-    [JsonPropertyName("description")]
-    public string Description { get; set; } = "";
+            _status.Text = "Zainstalowano: " + Path.GetFileName(file);
+        }
+        catch (Exception error)
+        {
+            _status.Text = "Błąd: " + error.Message;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
 
-    [JsonPropertyName("downloads")]
-    public int Downloads { get; set; }
-}
+    private void SetBusy(bool busy)
+    {
+        _search.Enabled = !busy;
+        _searchButton.Enabled = !busy;
+        _downloadButton.Enabled = !busy;
+        _list.Enabled = !busy;
+    }
 
-internal sealed class ModrinthVersion
-{
-    [JsonPropertyName("date_published")]
-    public DateTime DatePublished { get; set; }
+    private static Button Button(string text, int width)
+    {
+        Button button = new Button
+        {
+            Text = text,
+            Width = width,
+            Height = 35,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(132, 72, 210),
+            ForeColor = Color.White
+        };
 
-    [JsonPropertyName("game_versions")]
-    public List<string> GameVersions { get; set; } = [];
-
-    [JsonPropertyName("loaders")]
-    public List<string> Loaders { get; set; } = [];
-
-    [JsonPropertyName("files")]
-    public List<ModrinthFile> Files { get; set; } = [];
-}
-
-internal sealed class ModrinthFile
-{
-    [JsonPropertyName("filename")]
-    public string Filename { get; set; } = "";
-
-    [JsonPropertyName("url")]
-    public string Url { get; set; } = "";
-
-    [JsonPropertyName("primary")]
-    public bool Primary { get; set; }
+        button.FlatAppearance.BorderSize = 0;
+        return button;
+    }
 }
