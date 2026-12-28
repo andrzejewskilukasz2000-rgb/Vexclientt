@@ -8,18 +8,18 @@ namespace VexClient
 {
     internal sealed class MainForm : Form
     {
-        private readonly ModrinthApi api;
-        private readonly string modsFolder;
-        private readonly Label status;
+        private readonly ModrinthApi _api;
+        private readonly string _modsFolder;
+        private readonly Label _status;
 
         public MainForm()
         {
-            api = new ModrinthApi();
+            _api = new ModrinthApi();
 
             string appData = Environment.GetFolderPath(
                 Environment.SpecialFolder.ApplicationData);
 
-            modsFolder = Path.Combine(
+            _modsFolder = Path.Combine(
                 appData,
                 ".vexclient",
                 "instances",
@@ -93,14 +93,9 @@ namespace VexClient
             fabric.Location = new Point(265, 47);
             fabric.Click += delegate
             {
-                if (fabric.Text == "Fabric")
-                {
-                    fabric.Text = "Vanilla";
-                }
-                else
-                {
-                    fabric.Text = "Fabric";
-                }
+                fabric.Text = fabric.Text == "Fabric"
+                    ? "Vanilla"
+                    : "Fabric";
             };
 
             Button folder = CreateActionButton("Folder gry", 120);
@@ -118,18 +113,18 @@ namespace VexClient
             play.Font = new Font("Segoe UI", 16, FontStyle.Bold);
             play.Click += delegate
             {
-                status.Text =
+                _status.Text =
                     "Do uruchomienia gry potrzebne jest legalne konto Microsoft.";
             };
 
-            status = new Label();
-            status.Text = "Gotowy";
-            status.Dock = DockStyle.Bottom;
-            status.Height = 38;
-            status.ForeColor = Color.LightGray;
+            _status = new Label();
+            _status.Text = "Gotowy";
+            _status.Dock = DockStyle.Bottom;
+            _status.Height = 38;
+            _status.ForeColor = Color.LightGray;
 
             content.Controls.Add(play);
-            content.Controls.Add(status);
+            content.Controls.Add(_status);
             content.Controls.Add(versionCard);
             content.Controls.Add(title);
 
@@ -137,18 +132,18 @@ namespace VexClient
             Controls.Add(sidebar);
         }
 
-        private void OpenMods(object sender, EventArgs e)
+        private void OpenMods(object? sender, EventArgs e)
         {
             using (ModsForm form = new ModsForm(
-                api,
+                _api,
                 "1.21.11",
-                modsFolder))
+                _modsFolder))
             {
                 form.ShowDialog(this);
             }
         }
 
-        private void OpenOptimization(object sender, EventArgs e)
+        private void OpenOptimization(object? sender, EventArgs e)
         {
             using (OptimizationForm form = new OptimizationForm())
             {
@@ -156,20 +151,18 @@ namespace VexClient
             }
         }
 
-        private void OpenSettings(object sender, EventArgs e)
+        private void OpenSettings(object? sender, EventArgs e)
         {
-            using (SettingsForm form = new SettingsForm())
-            {
-                form.ShowDialog(this);
-            }
+            _status.Text =
+                "Ustawienia będą dostępne w następnej wersji.";
         }
 
-        private void OpenFolder(object sender, EventArgs e)
+        private void OpenFolder(object? sender, EventArgs e)
         {
-            Directory.CreateDirectory(modsFolder);
+            Directory.CreateDirectory(_modsFolder);
 
             ProcessStartInfo info = new ProcessStartInfo();
-            info.FileName = modsFolder;
+            info.FileName = _modsFolder;
             info.UseShellExecute = true;
 
             Process.Start(info);
