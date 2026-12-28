@@ -57,4 +57,35 @@ internal sealed class MainForm : Form
         Controls.Add(_playButton);
         Controls.Add(_status);
     }
-}
+private readonly ModrinthApi _modrinth = new();
+}var modsButton = new Button
+{
+    Text = "SZUKAJ MODÓW",
+    Width = 240,
+    Height = 44,
+    Location = new Point(42, 280),
+    BackColor = Color.FromArgb(60, 60, 80),
+    ForeColor = Color.White,
+    FlatStyle = FlatStyle.Flat
+};
+
+modsButton.Click += async (_, _) =>
+{
+    try
+    {
+        var mods = await _modrinth.SearchAsync(
+            "sodium",
+            "1.21.11");
+
+        _status.Text =
+            $"Znaleziono modów: {mods.Count}";
+    }
+    catch (Exception error)
+    {
+        _status.Text =
+            "Błąd Modrinth: " + error.Message;
+    }
+};
+
+Controls.Add(modsButton);
+
