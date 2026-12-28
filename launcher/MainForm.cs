@@ -87,6 +87,37 @@ modsButton.Click += async (_, _) =>
     }
 };
 
-Controls.Add(modsButton);private readonly ModrinthApi _modrinth = new();
+Controls.Add(modsButton);private readonly ModrinthApi _modrinth = new();var modsButton = new Button
+{
+    Text = "MODY MODRINTH",
+    Width = 240,
+    Height = 46,
+    Location = new Point(42, 220),
+    BackColor = Color.FromArgb(60, 60, 80),
+    ForeColor = Color.White,
+    FlatStyle = FlatStyle.Flat,
+    Font = new Font("Segoe UI", 10, FontStyle.Bold)
+};
+
+modsButton.Click += (_, _) =>
+{
+    var modsDirectory = Path.Combine(
+        Environment.GetFolderPath(
+            Environment.SpecialFolder.ApplicationData),
+        ".vexclient",
+        "instances",
+        "fabric",
+        "mods");
+
+    using var window = new ModsForm(
+        _modrinth,
+        "1.21.11",
+        modsDirectory);
+
+    window.ShowDialog(this);
+};
+
+Controls.Add(modsButton);
+
 
 
