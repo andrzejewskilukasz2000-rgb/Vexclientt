@@ -180,4 +180,260 @@ namespace VexClient
 
                     if (description.Length > 100)
                     {
-                        description
+                        description =
+                            description.Substring(0, 100) +
+                            "...";
+                    }
+
+                    ListViewItem item =
+                        new ListViewItem(mod.Title);
+
+                    item.SubItems.Add(description);
+                    item.SubItems.Add(
+                        mod.Downloads.ToString("N0"));
+                    item.SubItems.Add("Dostępny");
+                    item.Tag = mod;
+
+                    _results.Items.Add(item);
+                }
+
+                _status.Text =
+                    "Znaleziono: " + mods.Count;
+            }
+            catch (Exception error)
+            {
+                _status.Text =
+                    "Błąd wyszukiwania: " +
+                    error.Message;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async void InstallClick(
+            object? sender,
+            EventArgs e)
+        {
+            if (_results.SelectedItems.Count == 0)
+            {
+                _status.Text =
+                    "Wybierz mod z wyników.";
+                return;
+            }
+
+            ModrinthProject? mod =
+                _results.SelectedItems[0].Tag
+                as ModrinthProject;
+
+            if (mod == null)
+            {
+                _status.Text =
+                    "Nieprawidłowy wybrany mod.";
+                return;
+            }
+
+            try
+            {
+                SetBusy(true);
+                _status.Text =
+                    "Pobieranie: " + mod.Title;
+
+                string file =
+                    await _api.DownloadLatestAsync(
+                        mod.ProjectId,
+                        _version,
+                        "fabric",
+                        _folder);
+
+                _status.Text =
+                    "Zainstalowano: " +
+                    Path.GetFileName(file);
+
+                LoadInstalledMods();
+            }
+            catch (Exception error)
+            {
+                _status.Text =
+                    "Błąd pobierania: " +
+                    error.Message;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void EnableClick(
+            object? sender,
+            EventArgs e)
+        {
+            string? file = SelectedInstalledFile();
+
+            if (file == null)
+                return;
+
+            if (file.EndsWith(
+                ".jar.disabled",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                ModrinthApi.SetEnabled(file, true);
+                _status.Text = "Mod został włączony.";
+                LoadInstalledMods();
+            }
+        }
+
+        private void DisableClick(
+            object? sender,
+            EventArgs e)
+        {
+            string? file = SelectedInstalledFile();
+
+            if (file == null)
+                return;
+
+            if (file.EndsWith(
+                ".jar",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                ModrinthApi.SetEnabled(file, false);
+                _status.Text = "Mod został wyłączony.";
+                LoadInstalledMods();
+            }
+        }
+
+        private void RemoveClick(
+            object? sender,
+            EventArgs e)
+        {
+            string? file = SelectedInstalledFile();
+
+            if (file == null)
+                return;
+
+            DialogResult answer = MessageBox.Show(
+                "Czy na pewno usunąć ten mod?",
+                "Vex Client",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (answer != DialogResult.Yes)
+                return;
+
+            File.Delete(file);
+            _status.Text = "Mod został usunięty.";
+            LoadInstalledMods();
+        }
+
+        private void RefreshClick(
+            object? sender,
+            EventArgs e)
+        {
+            LoadInstalledMods();
+            _status.Text = "Lista modów odświeżona.";
+        }
+
+        private void SearchKeyDown(
+            object? sender,
+            KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter)
+                return;
+
+            e.SuppressKeyPress = true;
+            SearchClick(sender, e);
+        }
+
+        private void LoadInstalledMods()
+        {
+            Directory.CreateDirectory(_folder);
+            _installed.Items.Clear();
+
+            string[] files = Directory.GetFiles(
+                _folder,
+                "*.jar*",
+                SearchOption.TopDirectoryOnly);
+
+            foreach (string file in files)
+            {
+                bool enabled = file.EndsWith(
+                    ".jar",
+                    StringComparison.OrdinalIgnoreCase);
+
+                ListViewItem item =
+                    new ListViewItem(
+                        Path.GetFileName(file));
+
+                item.SubItems.Add(
+                    enabled ? "Włączony" : "Wyłączony");
+
+                item.Tag = file;
+                _installed.Items.Add(item);
+            }
+        }
+
+        private string? SelectedInstalledFile()
+        {
+            if (_installed.SelectedItems.Count == 0)
+            {
+                _status.Text =
+                    "Wybierz mod z listy zainstalowanych.";
+                return null;
+            }
+
+            return _installed.SelectedItems[0].Tag as string;
+        }
+
+        private void SetBusy(bool busy)
+        {
+            _find.Enabled = !busy;
+            _install.Enabled = !busy;
+            _refresh.Enabled = !busy;
+            _search.Enabled = !busy;
+            Cursor = busy
+                ? Cursors.WaitCursor
+                : Cursors.Default;
+        }
+
+        private static ListView CreateList()
+        {
+            ListView list = new ListView();
+            list.Dock = DockStyle.Fill;
+            list.View = View.Details;
+            list.FullRowSelect = true;
+            list.MultiSelect = false;
+            list.HideSelection = false;
+            list.BackColor = Color.FromArgb(29, 29, 38);
+            list.ForeColor = Color.White;
+            return list;
+        }
+
+        private static Label CreateSectionLabel(
+            string text)
+        {
+            Label label = new Label();
+            label.Text = text;
+            label.Dock = DockStyle.Top;
+            label.Height = 30;
+            label.ForeColor = Color.LightGray;
+            label.Padding = new Padding(0, 5, 0, 0);
+            return label;
+        }
+
+        private static Button CreateButton(
+            string text,
+            int width)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.Width = width;
+            button.Height = 36;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = Color.FromArgb(132, 72, 210);
+            button.ForeColor = Color.White;
+            return button;
+        }
+    }
+}
