@@ -162,7 +162,7 @@ namespace VexClient
 
             Controls.Add(content);
             Controls.Add(sidebar);
-                private async void LoginClick(
+        }         private async void LoginClick(
             object? sender,
             EventArgs e)
         {
@@ -390,4 +390,4 @@ namespace VexClient
         }
     }
 }
-}
+
