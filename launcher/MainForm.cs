@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -7,26 +8,46 @@ namespace VexClient
 {
     internal sealed class MainForm : Form
     {
-        private const string ClientId = "570b2338-cd05-4f5d-98a2-94122d49c808";
+        private const string ClientId =
+            "570b2338-cd05-4f5d-98a2-94122d49c808";
 
-        private readonly ModrinthApi _api = new ModrinthApi();
-        private readonly FabricInstaller _fabric = new FabricInstaller();
+        private readonly ModrinthApi _api;
+        private readonly FabricInstaller _fabric;
+        private readonly MinecraftGameLauncher _gameLauncher;
         private readonly string _gameFolder;
         private readonly string _modsFolder;
-        private readonly Label _status = new Label();
-        private readonly Label _account = new Label();
-        private readonly Button _login = new Button();
+        private readonly Label _status;
+        private readonly Label _account;
+        private readonly Button _login;
+        private readonly Button _playButton;
+
         private MinecraftSession? _session;
 
         public MainForm()
         {
+            _api = new ModrinthApi();
+            _fabric = new FabricInstaller();
+
             string appData = Environment.GetFolderPath(
                 Environment.SpecialFolder.ApplicationData);
 
             _gameFolder = Path.Combine(
-                appData, ".vexclient", "instances", "fabric");
+                appData,
+                ".vexclient",
+                "instances",
+                "fabric");
 
-            _modsFolder = Path.Combine(_gameFolder, "mods");
+            _modsFolder = Path.Combine(
+                _gameFolder,
+                "mods");
+
+            _gameLauncher =
+                new MinecraftGameLauncher(_gameFolder);
+
+            _status = new Label();
+            _account = new Label();
+            _login = new Button();
+            _playButton = new Button();
 
             Text = "VEX CLIENT 1.0.0";
             ClientSize = new Size(1050, 680);
@@ -52,17 +73,17 @@ namespace VexClient
                 ForeColor = Color.FromArgb(190, 120, 255)
             };
 
-            Button playMenu = Menu("Graj");
-            Button modsMenu = Menu("Mody (Modrinth)");
-            Button optMenu = Menu("Optymalizacje");
-            Button settingsMenu = Menu("Ustawienia");
+            Button playMenu = MenuButton("Graj");
+            Button modsMenu = MenuButton("Mody (Modrinth)");
+            Button optimizationMenu = MenuButton("Optymalizacje");
+            Button settingsMenu = MenuButton("Ustawienia");
 
             modsMenu.Click += OpenMods;
-            optMenu.Click += OpenOptimization;
+            optimizationMenu.Click += OpenOptimization;
             settingsMenu.Click += OpenSettings;
 
             sidebar.Controls.Add(settingsMenu);
-            sidebar.Controls.Add(optMenu);
+            sidebar.Controls.Add(optimizationMenu);
             sidebar.Controls.Add(modsMenu);
             sidebar.Controls.Add(playMenu);
             sidebar.Controls.Add(logo);
@@ -70,7 +91,8 @@ namespace VexClient
             Panel content = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(34)
+                Padding = new Padding(34),
+                BackColor = Color.FromArgb(18, 18, 24)
             };
 
             Label title = new Label
@@ -86,6 +108,10 @@ namespace VexClient
             _account.Text = "Nie zalogowano";
             _account.Location = new Point(20, 25);
             _account.AutoSize = true;
+            _account.Font = new Font(
+                "Segoe UI",
+                11,
+                FontStyle.Bold);
 
             _login.Text = "ZALOGUJ PRZEZ MICROSOFT";
             _login.Location = new Point(500, 22);
@@ -108,40 +134,43 @@ namespace VexClient
                 AutoSize = true
             };
 
-            Button install = Action("ZAINSTALUJ FABRIC", 180);
-            install.Location = new Point(20, 52);
-            install.Click += (_, _) =>
-            {
-                using FabricInstallerForm form =
-                    new FabricInstallerForm(_fabric, _gameFolder);
-                form.ShowDialog(this);
-            };
+            Button installFabric = ActionButton(
+                "ZAINSTALUJ FABRIC",
+                180);
 
-            Button modsFolder = Action("FOLDER MODÓW", 150);
+            installFabric.Location = new Point(20, 52);
+            installFabric.Click += OpenFabricInstaller;
+
+            Button modsFolder = ActionButton(
+                "FOLDER MODÓW",
+                150);
+
             modsFolder.Location = new Point(215, 52);
-            modsFolder.Click += (_, _) => OpenFolder(_modsFolder);
+            modsFolder.Click += OpenModsFolder;
 
             versionCard.Controls.Add(version);
-            versionCard.Controls.Add(install);
+            versionCard.Controls.Add(installFabric);
             versionCard.Controls.Add(modsFolder);
 
-            Button play = Action("GRAJ", 240);
-            play.Dock = DockStyle.Bottom;
-            play.Height = 64;
-            play.Font = new Font("Segoe UI", 16, FontStyle.Bold);
-            play.Click += (_, _) =>
-            {
-                _status.Text = _session == null
-                    ? "Najpierw zaloguj konto Microsoft."
-                    : "Konto posiada sesję Minecraft. Uruchamianie gry będzie następnym etapem.";
-            };
+            _playButton.Text = "GRAJ";
+            _playButton.Dock = DockStyle.Bottom;
+            _playButton.Height = 64;
+            _playButton.FlatStyle = FlatStyle.Flat;
+            _playButton.BackColor = Color.FromArgb(132, 72, 210);
+            _playButton.ForeColor = Color.White;
+            _playButton.Font = new Font(
+                "Segoe UI",
+                16,
+                FontStyle.Bold);
+
+            _playButton.Click += PlayClick;
 
             _status.Text = "Gotowy";
             _status.Dock = DockStyle.Bottom;
             _status.Height = 38;
             _status.ForeColor = Color.LightGray;
 
-            content.Controls.Add(play);
+            content.Controls.Add(_playButton);
             content.Controls.Add(_status);
             content.Controls.Add(versionCard);
             content.Controls.Add(accountCard);
@@ -151,61 +180,154 @@ namespace VexClient
             Controls.Add(sidebar);
         }
 
-        private async void LoginClick(object? sender, EventArgs e)
+        private async void LoginClick(
+            object? sender,
+            EventArgs e)
         {
-            if (ClientId == "TU_WKLEJ_CLIENT_ID")
+            try
             {
-                MessageBox.Show("Wpisz Client ID w pliku MainForm.cs.");
+                _login.Enabled = false;
+                _login.Text = "LOGOWANIE...";
+                _status.Text =
+                    "Dokończ logowanie w przeglądarce.";
+
+                MicrosoftLoginResult microsoft =
+                    await new MicrosoftLogin(ClientId)
+                        .LoginAsync();
+
+                _session =
+                    await new MinecraftAuthentication()
+                        .AuthenticateAsync(
+                            microsoft.AccessToken);
+
+                _account.Text =
+                    _session.Username;
+
+                _login.Text =
+                    "ZALOGOWANO";
+
+                _status.Text =
+                    "Minecraft Java został potwierdzony.";
+            }
+            catch (Exception error)
+            {
+                _session = null;
+                _login.Enabled = true;
+                _login.Text =
+                    "ZALOGUJ PRZEZ MICROSOFT";
+
+                _status.Text =
+                    "Błąd logowania.";
+
+                MessageBox.Show(
+                    error.Message,
+                    "Błąd logowania",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        private async void PlayClick(
+            object? sender,
+            EventArgs e)
+        {
+            if (_session == null)
+            {
+                _status.Text =
+                    "Najpierw zaloguj się przez Microsoft.";
+
                 return;
             }
 
             try
             {
-                _login.Enabled = false;
-                _login.Text = "LOGOWANIE...";
-                _status.Text = "Zaloguj się w przeglądarce.";
+                _playButton.Enabled = false;
+                _playButton.Text = "URUCHAMIANIE...";
+                _status.Text =
+                    "Otwieranie oficjalnego launchera Minecraft...";
 
-                MicrosoftLoginResult microsoft =
-                    await new MicrosoftLogin(ClientId).LoginAsync();
+                await _gameLauncher.LaunchAsync(_session);
 
-                _session = await new MinecraftAuthentication()
-                    .AuthenticateAsync(microsoft.AccessToken);
-
-                _account.Text = _session.Username;
-                _login.Text = "ZALOGOWANO";
-                _status.Text = "Minecraft Java został potwierdzony.";
+                _status.Text =
+                    "Oficjalny launcher został uruchomiony.";
             }
             catch (Exception error)
             {
-                _login.Enabled = true;
-                _login.Text = "ZALOGUJ PRZEZ MICROSOFT";
-                _status.Text = "Błąd logowania.";
-                MessageBox.Show(error.Message, "Vex Client");
+                _status.Text =
+                    "Nie udało się uruchomić launchera.";
+
+                MessageBox.Show(
+                    error.Message,
+                    "Błąd uruchamiania",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _playButton.Enabled = true;
+                _playButton.Text = "GRAJ";
             }
         }
 
-        private void OpenMods(object? s, EventArgs e)
+        private void OpenMods(
+            object? sender,
+            EventArgs e)
         {
             Directory.CreateDirectory(_modsFolder);
-            using ModsForm form = new ModsForm(_api, "1.21.11", _modsFolder);
+
+            using ModsForm form = new ModsForm(
+                _api,
+                "1.21.11",
+                _modsFolder);
+
             form.ShowDialog(this);
         }
 
-        private void OpenOptimization(object? s, EventArgs e)
+        private void OpenOptimization(
+            object? sender,
+            EventArgs e)
         {
-            using OptimizationForm form = new OptimizationForm();
+            using OptimizationForm form =
+                new OptimizationForm();
+
             form.ShowDialog(this);
         }
 
-        private void OpenSettings(object? s, EventArgs e)
+        private void OpenSettings(
+            object? sender,
+            EventArgs e)
         {
-            using SettingsForm form = new SettingsForm();
+            using SettingsForm form =
+                new SettingsForm();
+
             form.ShowDialog(this);
+        }
+
+        private void OpenFabricInstaller(
+            object? sender,
+            EventArgs e)
+        {
+            Directory.CreateDirectory(_gameFolder);
+
+            using FabricInstallerForm form =
+                new FabricInstallerForm(
+                    _fabric,
+                    _gameFolder);
+
+            form.ShowDialog(this);
+        }
+
+        private void OpenModsFolder(
+            object? sender,
+            EventArgs e)
+        {
+            OpenFolder(_modsFolder);
         }
 
         private static void OpenFolder(string folder)
         {
             Directory.CreateDirectory(folder);
+
             Process.Start(new ProcessStartInfo
             {
                 FileName = folder,
@@ -213,27 +335,38 @@ namespace VexClient
             });
         }
 
-        private static Panel Card(int height) =>
-            new Panel
+        private static Panel Card(int height)
+        {
+            return new Panel
             {
                 Dock = DockStyle.Top,
                 Height = height,
                 BackColor = Color.FromArgb(29, 29, 39)
             };
+        }
 
-        private static Button Menu(string text) =>
-            new Button
+        private static Button MenuButton(string text)
+        {
+            Button button = new Button
             {
                 Text = text,
                 Dock = DockStyle.Top,
                 Height = 48,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(24, 24, 32),
-                ForeColor = Color.White
+                ForeColor = Color.White,
+                TextAlign = ContentAlignment.MiddleLeft
             };
 
-        private static Button Action(string text, int width) =>
-            new Button
+            button.FlatAppearance.BorderSize = 0;
+            return button;
+        }
+
+        private static Button ActionButton(
+            string text,
+            int width)
+        {
+            Button button = new Button
             {
                 Text = text,
                 Width = width,
@@ -242,5 +375,9 @@ namespace VexClient
                 BackColor = Color.FromArgb(132, 72, 210),
                 ForeColor = Color.White
             };
+
+            button.FlatAppearance.BorderSize = 0;
+            return button;
+        }
     }
 }
