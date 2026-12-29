@@ -7,24 +7,27 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
     <AssemblyName>VexClient</AssemblyName>
     <RootNamespace>VexClient</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+
     <Platforms>AnyCPU</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CmlLib.Core" Version="4.0.0" />
-    <PackageReference Include="CmlLib.Core.Auth.Microsoft" Version="3.5.2" />
   </ItemGroup>
 
 </Project>
