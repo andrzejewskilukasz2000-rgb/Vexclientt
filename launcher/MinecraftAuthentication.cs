@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -13,8 +14,10 @@ namespace VexClient
 
         public MinecraftAuthentication()
         {
-            _http = new HttpClient();
-            _http.Timeout = TimeSpan.FromSeconds(60);
+            _http = new HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(60)
+            };
         }
 
         public async Task<MinecraftSession> AuthenticateAsync(
@@ -22,40 +25,28 @@ namespace VexClient
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(microsoftAccessToken))
-            {
                 throw new InvalidOperationException(
                     "Brak tokenu Microsoft.");
-            }
 
-            string xboxToken =
+            XboxLoginData xbox =
                 await GetXboxTokenAsync(
                     microsoftAccessToken,
                     cancellationToken);
 
             string xstsToken =
                 await GetXstsTokenAsync(
-                    xboxToken,
+                    xbox.Token,
                     cancellationToken);
-
-            string userHash =
-                GetUserHash(xstsToken);
 
             string minecraftToken =
                 await GetMinecraftTokenAsync(
-                    userHash,
+                    xbox.UserHash,
                     xstsToken,
                     cancellationToken);
 
-            MinecraftEntitlements entitlements =
-                await GetEntitlementsAsync(
-                    minecraftToken,
-                    cancellationToken);
-
-            if (!entitlements.HasJava)
-            {
-                throw new InvalidOperationException(
-                    "To konto nie posiada Minecraft Java Edition.");
-            }
+            await CheckEntitlementsAsync(
+                minecraftToken,
+                cancellationToken);
 
             MinecraftProfile profile =
                 await GetProfileAsync(
@@ -67,33 +58,30 @@ namespace VexClient
                 AccessToken = minecraftToken,
                 Username = profile.Name,
                 Uuid = profile.Id,
-                UserHash = userHash
+                UserHash = xbox.UserHash
             };
         }
 
-        private async Task<string> GetXboxTokenAsync(
+        private async Task<XboxLoginData> GetXboxTokenAsync(
             string microsoftToken,
             CancellationToken cancellationToken)
         {
-            string body = JsonSerializer.Serialize(
-                new
+            string body = JsonSerializer.Serialize(new
+            {
+                Properties = new
                 {
-                    Properties = new
-                    {
-                        AuthMethod = "RPS",
-                        SiteName = "user.auth.xboxlive.com",
-                        RpsTicket = "d=" + microsoftToken
-                    },
-                    RelyingParty =
-                        "http://auth.xboxlive.com",
-                    TokenType = "JWT"
-                });
+                    AuthMethod = "RPS",
+                    SiteName = "user.auth.xboxlive.com",
+                    RpsTicket = "d=" + microsoftToken
+                },
+                RelyingParty = "http://auth.xboxlive.com",
+                TokenType = "JWT"
+            });
 
-            using StringContent content =
-                new StringContent(
-                    body,
-                    Encoding.UTF8,
-                    "application/json");
+            using StringContent content = new StringContent(
+                body,
+                Encoding.UTF8,
+                "application/json");
 
             using HttpResponseMessage response =
                 await _http.PostAsync(
@@ -101,51 +89,56 @@ namespace VexClient
                     content,
                     cancellationToken);
 
-            string json =
-                await response.Content.ReadAsStringAsync(
-                    cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
                     "Xbox Live odrzucił logowanie: " + json);
-            }
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
 
-            return document.RootElement
-                .GetProperty("Token")
-                .GetString()
+            JsonElement root = document.RootElement;
+
+            string token = root.GetProperty("Token").GetString()
                 ?? throw new InvalidOperationException(
                     "Xbox Live nie zwrócił tokenu.");
+
+            string userHash = root
+                .GetProperty("DisplayClaims")
+                .GetProperty("xui")[0]
+                .GetProperty("uhs")
+                .GetString()
+                ?? throw new InvalidOperationException(
+                    "Xbox Live nie zwrócił identyfikatora użytkownika.");
+
+            return new XboxLoginData
+            {
+                Token = token,
+                UserHash = userHash
+            };
         }
 
         private async Task<string> GetXstsTokenAsync(
             string xboxToken,
             CancellationToken cancellationToken)
         {
-            string body = JsonSerializer.Serialize(
-                new
+            string body = JsonSerializer.Serialize(new
+            {
+                Properties = new
                 {
-                    Properties = new
-                    {
-                        SandboxId = "RETAIL",
-                        UserTokens = new[]
-                        {
-                            xboxToken
-                        }
-                    },
-                    RelyingParty =
-                        "rp://api.minecraftservices.com/",
-                    TokenType = "JWT"
-                });
+                    SandboxId = "RETAIL",
+                    UserTokens = new[] { xboxToken }
+                },
+                RelyingParty = "rp://api.minecraftservices.com/",
+                TokenType = "JWT"
+            });
 
-            using StringContent content =
-                new StringContent(
-                    body,
-                    Encoding.UTF8,
-                    "application/json");
+            using StringContent content = new StringContent(
+                body,
+                Encoding.UTF8,
+                "application/json");
 
             using HttpResponseMessage response =
                 await _http.PostAsync(
@@ -153,15 +146,12 @@ namespace VexClient
                     content,
                     cancellationToken);
 
-            string json =
-                await response.Content.ReadAsStringAsync(
-                    cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
                     "Xbox XSTS odrzucił logowanie: " + json);
-            }
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
@@ -178,21 +168,16 @@ namespace VexClient
             string xstsToken,
             CancellationToken cancellationToken)
         {
-            string body = JsonSerializer.Serialize(
-                new
-                {
-                    identityToken =
-                        "XBL3.0 x=" +
-                        userHash +
-                        ";" +
-                        xstsToken
-                });
+            string body = JsonSerializer.Serialize(new
+            {
+                identityToken =
+                    "XBL3.0 x=" + userHash + ";" + xstsToken
+            });
 
-            using StringContent content =
-                new StringContent(
-                    body,
-                    Encoding.UTF8,
-                    "application/json");
+            using StringContent content = new StringContent(
+                body,
+                Encoding.UTF8,
+                "application/json");
 
             using HttpResponseMessage response =
                 await _http.PostAsync(
@@ -200,16 +185,12 @@ namespace VexClient
                     content,
                     cancellationToken);
 
-            string json =
-                await response.Content.ReadAsStringAsync(
-                    cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
-                    "Minecraft Services odrzucił logowanie: " +
-                    json);
-            }
+                    "Minecraft Services odrzucił logowanie: " + json);
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
@@ -221,10 +202,9 @@ namespace VexClient
                     "Minecraft Services nie zwrócił tokenu.");
         }
 
-        private async Task<MinecraftEntitlements>
-            GetEntitlementsAsync(
-                string minecraftToken,
-                CancellationToken cancellationToken)
+        private async Task CheckEntitlementsAsync(
+            string minecraftToken,
+            CancellationToken cancellationToken)
         {
             using HttpRequestMessage request =
                 new HttpRequestMessage(
@@ -232,7 +212,7 @@ namespace VexClient
                     "https://api.minecraftservices.com/entitlements/mcstore");
 
             request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                new AuthenticationHeaderValue(
                     "Bearer",
                     minecraftToken);
 
@@ -241,15 +221,12 @@ namespace VexClient
                     request,
                     cancellationToken);
 
-            string json =
-                await response.Content.ReadAsStringAsync(
-                    cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
                     "Nie można sprawdzić uprawnień Minecrafta.");
-            }
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
@@ -262,19 +239,16 @@ namespace VexClient
             {
                 foreach (JsonElement item in items.EnumerateArray())
                 {
-                    string? name = item
-                        .GetProperty("name")
-                        .GetString();
+                    string? name = item.GetProperty("name").GetString();
 
                     if (name == "game_minecraft")
                         hasJava = true;
                 }
             }
 
-            return new MinecraftEntitlements
-            {
-                HasJava = hasJava
-            };
+            if (!hasJava)
+                throw new InvalidOperationException(
+                    "To konto nie posiada Minecraft Java Edition.");
         }
 
         private async Task<MinecraftProfile> GetProfileAsync(
@@ -287,7 +261,7 @@ namespace VexClient
                     "https://api.minecraftservices.com/minecraft/profile");
 
             request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                new AuthenticationHeaderValue(
                     "Bearer",
                     minecraftToken);
 
@@ -296,15 +270,12 @@ namespace VexClient
                     request,
                     cancellationToken);
 
-            string json =
-                await response.Content.ReadAsStringAsync(
-                    cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
                     "Nie można pobrać profilu Minecraft.");
-            }
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
@@ -320,13 +291,12 @@ namespace VexClient
                     .GetString() ?? ""
             };
         }
+    }
 
-        private static string GetUserHash(string xstsToken)
-        {
-            throw new InvalidOperationException(
-                "Brak identyfikatora użytkownika Xbox. " +
-                "Następny krok wymaga aktualizacji modułu logowania.");
-        }
+    internal sealed class XboxLoginData
+    {
+        public string Token { get; set; } = "";
+        public string UserHash { get; set; } = "";
     }
 
     internal sealed class MinecraftSession
@@ -337,15 +307,9 @@ namespace VexClient
         public string UserHash { get; set; } = "";
     }
 
-    internal sealed class MinecraftEntitlements
-    {
-        public bool HasJava { get; set; }
-    }
-
     internal sealed class MinecraftProfile
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
     }
 }
-
