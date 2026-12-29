@@ -9,25 +9,34 @@ namespace VexClient
     internal sealed class MainForm : Form
     {
         private readonly ModrinthApi _api;
+        private readonly FabricInstaller _fabricInstaller;
+        private readonly string _gameFolder;
         private readonly string _modsFolder;
         private readonly Label _status;
 
         public MainForm()
         {
             _api = new ModrinthApi();
+            _fabricInstaller = new FabricInstaller();
 
             string appData = Environment.GetFolderPath(
                 Environment.SpecialFolder.ApplicationData);
 
-            _modsFolder = Path.Combine(
+            _gameFolder = Path.Combine(
                 appData,
                 ".vexclient",
                 "instances",
-                "fabric",
+                "fabric");
+
+            _modsFolder = Path.Combine(
+                _gameFolder,
                 "mods");
+
+            _status = new Label();
 
             Text = "VEX CLIENT 1.0.0";
             ClientSize = new Size(1050, 680);
+            MinimumSize = new Size(900, 580);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(18, 18, 24);
             ForeColor = Color.White;
@@ -48,7 +57,8 @@ namespace VexClient
 
             Button playMenu = CreateMenuButton("Graj");
             Button modsMenu = CreateMenuButton("Mody (Modrinth)");
-            Button optimizationMenu = CreateMenuButton("Optymalizacje");
+            Button optimizationMenu =
+                CreateMenuButton("Optymalizacje");
             Button settingsMenu = CreateMenuButton("Ustawienia");
 
             modsMenu.Click += OpenMods;
@@ -74,7 +84,7 @@ namespace VexClient
 
             Panel versionCard = new Panel();
             versionCard.Dock = DockStyle.Top;
-            versionCard.Height = 115;
+            versionCard.Height = 185;
             versionCard.BackColor = Color.FromArgb(29, 29, 39);
 
             Label versionLabel = new Label();
@@ -85,39 +95,42 @@ namespace VexClient
             ComboBox versions = new ComboBox();
             versions.Location = new Point(20, 48);
             versions.Width = 230;
-            versions.DropDownStyle = ComboBoxStyle.DropDownList;
+            versions.DropDownStyle =
+                ComboBoxStyle.DropDownList;
             versions.Items.Add("1.21.11");
             versions.SelectedIndex = 0;
 
             Button fabric = CreateActionButton("Fabric", 110);
             fabric.Location = new Point(265, 47);
-            fabric.Click += delegate
-            {
-                fabric.Text = fabric.Text == "Fabric"
-                    ? "Vanilla"
-                    : "Fabric";
-            };
 
-            Button folder = CreateActionButton("Folder gry", 120);
-            folder.Location = new Point(390, 47);
-            folder.Click += OpenFolder;
+            Button installFabric =
+                CreateActionButton("ZAINSTALUJ FABRIC", 180);
+            installFabric.Location = new Point(20, 94);
+            installFabric.Click += OpenFabricInstaller;
+
+            Button modsFolder =
+                CreateActionButton("OTWÓRZ FOLDER MODÓW", 180);
+            modsFolder.Location = new Point(215, 94);
+            modsFolder.Click += OpenModsFolder;
+
+            Button gameFolder =
+                CreateActionButton("FOLDER GRY", 120);
+            gameFolder.Location = new Point(410, 94);
+            gameFolder.Click += OpenGameFolder;
 
             versionCard.Controls.Add(versionLabel);
             versionCard.Controls.Add(versions);
             versionCard.Controls.Add(fabric);
-            versionCard.Controls.Add(folder);
+            versionCard.Controls.Add(installFabric);
+            versionCard.Controls.Add(modsFolder);
+            versionCard.Controls.Add(gameFolder);
 
             Button play = CreateActionButton("GRAJ", 240);
             play.Dock = DockStyle.Bottom;
             play.Height = 64;
             play.Font = new Font("Segoe UI", 16, FontStyle.Bold);
-            play.Click += delegate
-            {
-                _status.Text =
-                    "Do uruchomienia gry potrzebne jest legalne konto Microsoft.";
-            };
+            play.Click += PlayClick;
 
-            _status = new Label();
             _status.Text = "Gotowy";
             _status.Dock = DockStyle.Bottom;
             _status.Height = 38;
@@ -134,41 +147,87 @@ namespace VexClient
 
         private void OpenMods(object? sender, EventArgs e)
         {
-            using (ModsForm form = new ModsForm(
-                _api,
-                "1.21.11",
-                _modsFolder))
-            {
-                form.ShowDialog(this);
-            }
-        }
-
-        private void OpenOptimization(object? sender, EventArgs e)
-        {
-            using (OptimizationForm form = new OptimizationForm())
-            {
-                form.ShowDialog(this);
-            }
-        }
-
-        private void OpenSettings(object? sender, EventArgs e)
-        {
-            _status.Text =
-                "Ustawienia będą dostępne w następnej wersji.";
-        }
-
-        private void OpenFolder(object? sender, EventArgs e)
-        {
             Directory.CreateDirectory(_modsFolder);
 
-            ProcessStartInfo info = new ProcessStartInfo();
-            info.FileName = _modsFolder;
-            info.UseShellExecute = true;
+            using ModsForm form = new ModsForm(
+                _api,
+                "1.21.11",
+                _modsFolder);
 
-            Process.Start(info);
+            form.ShowDialog(this);
         }
 
-        private static Button CreateMenuButton(string text)
+        private void OpenOptimization(
+            object? sender,
+            EventArgs e)
+        {
+            using OptimizationForm form =
+                new OptimizationForm();
+
+            form.ShowDialog(this);
+        }
+
+        private void OpenSettings(
+            object? sender,
+            EventArgs e)
+        {
+            using SettingsForm form =
+                new SettingsForm();
+
+            form.ShowDialog(this);
+        }
+
+        private void OpenFabricInstaller(
+            object? sender,
+            EventArgs e)
+        {
+            Directory.CreateDirectory(_gameFolder);
+
+            using FabricInstallerForm form =
+                new FabricInstallerForm(
+                    _fabricInstaller,
+                    _gameFolder);
+
+            form.ShowDialog(this);
+        }
+
+        private void OpenModsFolder(
+            object? sender,
+            EventArgs e)
+        {
+            Directory.CreateDirectory(_modsFolder);
+            OpenDirectory(_modsFolder);
+        }
+
+        private void OpenGameFolder(
+            object? sender,
+            EventArgs e)
+        {
+            Directory.CreateDirectory(_gameFolder);
+            OpenDirectory(_gameFolder);
+        }
+
+        private void OpenDirectory(string folder)
+        {
+            Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = folder,
+                    UseShellExecute = true
+                });
+        }
+
+        private void PlayClick(
+            object? sender,
+            EventArgs e)
+        {
+            _status.Text =
+                "Fabric jest zainstalowany. " +
+                "Uruchomienie gry wymaga legalnego logowania Microsoft.";
+        }
+
+        private static Button CreateMenuButton(
+            string text)
         {
             Button button = new Button();
             button.Text = text;
@@ -194,6 +253,7 @@ namespace VexClient
             button.FlatAppearance.BorderSize = 0;
             button.BackColor = Color.FromArgb(132, 72, 210);
             button.ForeColor = Color.White;
+            button.FlatAppearance.BorderSize = 0;
             return button;
         }
     }
