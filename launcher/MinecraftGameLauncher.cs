@@ -21,6 +21,9 @@ namespace VexClient
 
         public async Task LaunchAsync(
             MinecraftSession session,
+            int ramMegabytes,
+            bool useG1Gc,
+            bool useAikar,
             CancellationToken cancellationToken = default)
         {
             if (session == null)
@@ -34,6 +37,11 @@ namespace VexClient
                 throw new InvalidOperationException(
                     "Sesja Minecraft jest niekompletna.");
             }
+
+            int safeRam = Math.Clamp(
+                ramMegabytes,
+                1024,
+                16384);
 
             Directory.CreateDirectory(_gameFolder);
             Directory.CreateDirectory(
@@ -49,11 +57,8 @@ namespace VexClient
                 FindFabricVersion();
 
             if (string.IsNullOrWhiteSpace(fabricVersion))
-            {
                 throw new InvalidOperationException(
-                    "Nie znaleziono profilu Fabric. " +
-                    "Najpierw zainstaluj Fabric.");
-            }
+                    "Nie znaleziono profilu Fabric.");
 
             MSession minecraftSession =
                 new MSession
@@ -63,8 +68,7 @@ namespace VexClient
                     AccessToken = session.AccessToken
                 };
 
-            Type launcherType =
-                typeof(MinecraftLauncher);
+            Type launcherType = typeof(MinecraftLauncher);
 
             MethodInfo[] methods =
                 launcherType.GetMethods(
@@ -79,10 +83,8 @@ namespace VexClient
                 .FirstOrDefault();
 
             if (buildMethod == null)
-            {
                 throw new InvalidOperationException(
-                    "CmlLib nie udostępnia metody uruchamiania gry.");
-            }
+                    "CmlLib nie udostępnia uruchamiania gry.");
 
             ParameterInfo[] parameters =
                 buildMethod.GetParameters();
@@ -102,34 +104,63 @@ namespace VexClient
                 object? options =
                     Activator.CreateInstance(parameterType);
 
-                if (options != null)
+                if (options == null)
+                    continue;
+
+                PropertyInfo? sessionProperty =
+                    parameterType.GetProperty("Session");
+
+                if (sessionProperty != null &&
+                    sessionProperty.CanWrite &&
+                    sessionProperty.PropertyType
+                        .IsAssignableFrom(
+                            minecraftSession.GetType()))
                 {
-                    PropertyInfo? sessionProperty =
-                        parameterType.GetProperty("Session");
-
-                    if (sessionProperty != null &&
-                        sessionProperty.CanWrite &&
-                        sessionProperty.PropertyType
-                            .IsAssignableFrom(
-                                minecraftSession.GetType()))
-                    {
-                        sessionProperty.SetValue(
-                            options,
-                            minecraftSession);
-                    }
-
-                    PropertyInfo? maximumRam =
-                        parameterType.GetProperty("MaximumRam");
-
-                    if (maximumRam != null &&
-                        maximumRam.CanWrite &&
-                        maximumRam.PropertyType == typeof(int))
-                    {
-                        maximumRam.SetValue(options, 4096);
-                    }
-
-                    arguments[index] = options;
+                    sessionProperty.SetValue(
+                        options,
+                        minecraftSession);
                 }
+
+                PropertyInfo? maximumRam =
+                    parameterType.GetProperty("MaximumRam");
+
+                if (maximumRam != null &&
+                    maximumRam.CanWrite &&
+                    maximumRam.PropertyType == typeof(int))
+                {
+                    maximumRam.SetValue(
+                        options,
+                        safeRam);
+                }
+
+                PropertyInfo? minimumRam =
+                    parameterType.GetProperty("MinimumRam");
+
+                if (minimumRam != null &&
+                    minimumRam.CanWrite &&
+                    minimumRam.PropertyType == typeof(int))
+                {
+                    minimumRam.SetValue(
+                        options,
+                        Math.Min(1024, safeRam));
+                }
+
+                PropertyInfo? javaArguments =
+                    parameterType.GetProperty("JavaArguments");
+
+                if (javaArguments != null &&
+                    javaArguments.CanWrite &&
+                    javaArguments.PropertyType
+                        == typeof(string[]))
+                {
+                    javaArguments.SetValue(
+                        options,
+                        CreateJvmArguments(
+                            useG1Gc,
+                            useAikar));
+                }
+
+                arguments[index] = options;
             }
 
             object? result =
@@ -138,10 +169,8 @@ namespace VexClient
                     arguments);
 
             if (result is not Task task)
-            {
                 throw new InvalidOperationException(
-                    "CmlLib nie zwrócił procesu Minecrafta.");
-            }
+                    "CmlLib nie zwrócił procesu gry.");
 
             await task.WaitAsync(cancellationToken);
 
@@ -152,30 +181,44 @@ namespace VexClient
                 is not ProcessStartInfo processInfo)
             {
                 throw new InvalidOperationException(
-                    "Nie udało się przygotować procesu Minecrafta.");
+                    "Nie udało się przygotować Minecrafta.");
             }
-
-            cancellationToken.ThrowIfCancellationRequested();
 
             using Process? process =
                 Process.Start(processInfo);
 
             if (process == null)
-            {
                 throw new InvalidOperationException(
                     "Nie udało się uruchomić Minecrafta.");
-            }
 
             await process.WaitForExitAsync(
                 cancellationToken);
+        }
 
-            if (process.ExitCode != 0)
+        private static string[] CreateJvmArguments(
+            bool useG1Gc,
+            bool useAikar)
+        {
+            var arguments = new System.Collections.Generic.List<string>();
+
+            if (useG1Gc)
             {
-                throw new InvalidOperationException(
-                    "Minecraft zakończył działanie z kodem " +
-                    process.ExitCode +
-                    ".");
+                arguments.Add("-XX:+UseG1GC");
+                arguments.Add("-XX:+ParallelRefProcEnabled");
             }
+
+            if (useAikar)
+            {
+                arguments.Add("-XX:+UnlockExperimentalVMOptions");
+                arguments.Add("-XX:+DisableExplicitGC");
+                arguments.Add("-XX:G1NewSizePercent=30");
+                arguments.Add("-XX:G1MaxNewSizePercent=40");
+                arguments.Add("-XX:G1HeapRegionSize=8M");
+                arguments.Add("-XX:G1ReservePercent=20");
+                arguments.Add("-XX:MaxGCPauseMillis=50");
+            }
+
+            return arguments.ToArray();
         }
 
         private string? FindFabricVersion()
