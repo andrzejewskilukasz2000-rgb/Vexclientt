@@ -1,218 +1,183 @@
+using System;
 using System.Drawing;
+using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
-namespace VexClient;
-
-internal sealed class ModsForm : Form
+namespace VexClient
 {
-    private readonly ModrinthApi _api;
-    private readonly string _version;
-    private readonly string _folder;
-    private readonly TextBox _search;
-    private readonly ListView _list;
-    private readonly Label _status;
-    private readonly Button _find;
-    private readonly Button _install;
-    private readonly Button _toggle;
-
-    public ModsForm(ModrinthApi api, string gameVersion, string modsDirectory)
+    internal sealed class ModsForm : Form
     {
-        _api = api;
-        _version = gameVersion;
-        _folder = modsDirectory;
+        private readonly ModrinthApi _api;
+        private readonly string _version;
+        private readonly string _folder;
 
-        Text = "Vex Client - Mody";
-        ClientSize = new Size(900, 600);
-        StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(18, 18, 24);
-        ForeColor = Color.White;
+        private readonly TextBox _search;
+        private readonly ListView _results;
+        private readonly ListView _installed;
+        private readonly Label _status;
+        private readonly Button _find;
+        private readonly Button _install;
+        private readonly Button _enable;
+        private readonly Button _disable;
+        private readonly Button _remove;
+        private readonly Button _refresh;
 
-        _search = new TextBox
+        public ModsForm(
+            ModrinthApi api,
+            string gameVersion,
+            string modsDirectory)
         {
-            Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(40, 40, 52),
-            ForeColor = Color.White,
-            PlaceholderText = "Wpisz nazwę moda..."
-        };
+            _api = api;
+            _version = gameVersion;
+            _folder = modsDirectory;
 
-        _find = Button("SZUKAJ", 110);
-        _find.Dock = DockStyle.Right;
-        _find.Click += async (_, _) => await FindAsync();
+            Text = "Vex Client - Mody";
+            ClientSize = new Size(1000, 680);
+            MinimumSize = new Size(850, 560);
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Color.FromArgb(18, 18, 24);
+            ForeColor = Color.White;
 
-        Panel top = new Panel
+            Label title = new Label();
+            title.Text = "MODY MODRINTH - " + _version;
+            title.Dock = DockStyle.Top;
+            title.Height = 55;
+            title.Padding = new Padding(20, 15, 0, 0);
+            title.Font = new Font(
+                "Segoe UI",
+                15F,
+                FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(190, 120, 255);
+
+            Panel searchPanel = new Panel();
+            searchPanel.Dock = DockStyle.Top;
+            searchPanel.Height = 58;
+            searchPanel.Padding = new Padding(20, 10, 20, 10);
+
+            _search = new TextBox();
+            _search.Dock = DockStyle.Fill;
+            _search.BackColor = Color.FromArgb(40, 40, 52);
+            _search.ForeColor = Color.White;
+            _search.PlaceholderText = "Wpisz nazwę moda...";
+
+            _find = CreateButton("SZUKAJ", 110);
+            _find.Dock = DockStyle.Right;
+            _find.Click += SearchClick;
+
+            searchPanel.Controls.Add(_search);
+            searchPanel.Controls.Add(_find);
+
+            _search.KeyDown += SearchKeyDown;
+
+            _results = CreateList();
+            _results.Columns.Add("Nazwa moda", 210);
+            _results.Columns.Add("Opis", 420);
+            _results.Columns.Add("Pobrania", 120);
+            _results.Columns.Add("Status", 100);
+
+            _installed = CreateList();
+            _installed.Columns.Add("Zainstalowany mod", 300);
+            _installed.Columns.Add("Stan", 130);
+            _installed.View = View.Details;
+
+            Label resultsLabel = CreateSectionLabel(
+                "Wyniki Modrinth");
+
+            Label installedLabel = CreateSectionLabel(
+                "Zainstalowane mody");
+
+            Panel resultsPanel = new Panel();
+            resultsPanel.Dock = DockStyle.Fill;
+            resultsPanel.Padding = new Padding(20, 0, 10, 0);
+            resultsPanel.Controls.Add(_results);
+            resultsPanel.Controls.Add(resultsLabel);
+
+            Panel installedPanel = new Panel();
+            installedPanel.Dock = DockStyle.Right;
+            installedPanel.Width = 390;
+            installedPanel.Padding = new Padding(10, 0, 20, 0);
+            installedPanel.Controls.Add(_installed);
+            installedPanel.Controls.Add(installedLabel);
+
+            Panel lists = new Panel();
+            lists.Dock = DockStyle.Fill;
+            lists.Controls.Add(resultsPanel);
+            lists.Controls.Add(installedPanel);
+
+            _install = CreateButton("POBIERZ", 120);
+            _install.Click += InstallClick;
+
+            _enable = CreateButton("WŁĄCZ", 100);
+            _enable.Click += EnableClick;
+
+            _disable = CreateButton("WYŁĄCZ", 100);
+            _disable.Click += DisableClick;
+
+            _remove = CreateButton("USUŃ", 100);
+            _remove.Click += RemoveClick;
+
+            _refresh = CreateButton("ODŚWIEŻ", 110);
+            _refresh.Click += RefreshClick;
+
+            _status = new Label();
+            _status.Text = "Wyszukaj mod lub odśwież listę.";
+            _status.Dock = DockStyle.Fill;
+            _status.TextAlign = ContentAlignment.MiddleLeft;
+            _status.ForeColor = Color.LightGray;
+
+            Panel bottom = new Panel();
+            bottom.Dock = DockStyle.Bottom;
+            bottom.Height = 68;
+            bottom.Padding = new Padding(20, 12, 20, 12);
+
+            bottom.Controls.Add(_status);
+            bottom.Controls.Add(_refresh);
+            bottom.Controls.Add(_remove);
+            bottom.Controls.Add(_disable);
+            bottom.Controls.Add(_enable);
+            bottom.Controls.Add(_install);
+
+            Controls.Add(lists);
+            Controls.Add(bottom);
+            Controls.Add(searchPanel);
+            Controls.Add(title);
+
+            LoadInstalledMods();
+        }
+
+        private async void SearchClick(
+            object? sender,
+            EventArgs e)
         {
-            Dock = DockStyle.Top,
-            Height = 58,
-            Padding = new Padding(18, 10, 18, 10)
-        };
-        top.Controls.Add(_search);
-        top.Controls.Add(_find);
+            string query = _search.Text.Trim();
 
-        _list = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            MultiSelect = false,
-            BackColor = Color.FromArgb(29, 29, 38),
-            ForeColor = Color.White
-        };
-        _list.Columns.Add("Nazwa", 230);
-        _list.Columns.Add("Opis", 440);
-        _list.Columns.Add("Pobrania", 120);
-
-        _install = Button("POBIERZ", 130);
-        _install.Dock = DockStyle.Right;
-        _install.Click += async (_, _) => await InstallAsync();
-
-        _toggle = Button("WŁĄCZ/WYŁĄCZ", 140);
-        _toggle.Dock = DockStyle.Right;
-        _toggle.Click += (_, _) => ToggleSelected();
-
-        _status = new Label
-        {
-            Text = "Wyszukaj mod albo sprawdź folder mods.",
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.LightGray
-        };
-
-        Panel bottom = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 62,
-            Padding = new Padding(18, 12, 18, 12)
-        };
-        bottom.Controls.Add(_status);
-        bottom.Controls.Add(_toggle);
-        bottom.Controls.Add(_install);
-
-        Controls.Add(_list);
-        Controls.Add(bottom);
-        Controls.Add(top);
-
-        _search.KeyDown += async (_, e) =>
-        {
-            if (e.KeyCode == Keys.Enter)
+            if (query.Length < 2)
             {
-                e.SuppressKeyPress = true;
-                await FindAsync();
+                _status.Text =
+                    "Wpisz co najmniej dwa znaki.";
+                return;
             }
-        };
-    }
 
-    private async Task FindAsync()
-    {
-        if (_search.Text.Trim().Length < 2)
-        {
-            _status.Text = "Wpisz co najmniej dwa znaki.";
-            return;
-        }
-
-        try
-        {
-            Busy(true);
-            _list.Items.Clear();
-            _status.Text = "Wyszukiwanie...";
-            IReadOnlyList<ModrinthProject> mods =
-                await _api.SearchAsync(_search.Text, _version);
-
-            foreach (ModrinthProject mod in mods)
+            try
             {
-                string text = mod.Description.Replace("\r", " ")
-                    .Replace("\n", " ");
+                SetBusy(true);
+                _results.Items.Clear();
+                _status.Text = "Wyszukiwanie modów...";
 
-                if (text.Length > 100)
-                    text = text.Substring(0, 100) + "...";
+                IReadOnlyList<ModrinthProject> mods =
+                    await _api.SearchAsync(
+                        query,
+                        _version);
 
-                ListViewItem item = new ListViewItem(mod.Title);
-                item.SubItems.Add(text);
-                item.SubItems.Add(mod.Downloads.ToString("N0"));
-                item.Tag = mod;
-                _list.Items.Add(item);
-            }
+                foreach (ModrinthProject mod in mods)
+                {
+                    string description =
+                        mod.Description
+                            .Replace("\r", " ")
+                            .Replace("\n", " ")
+                            .Trim();
 
-            _status.Text = "Znaleziono: " + mods.Count;
-        }
-        catch (Exception error)
-        {
-            _status.Text = "Błąd: " + error.Message;
-        }
-        finally
-        {
-            Busy(false);
-        }
-    }
-
-    private async Task InstallAsync()
-    {
-        if (_list.SelectedItems.Count == 0 ||
-            _list.SelectedItems[0].Tag is not ModrinthProject mod)
-        {
-            _status.Text = "Wybierz mod z listy.";
-            return;
-        }
-
-        try
-        {
-            Busy(true);
-            string file = await _api.DownloadLatestAsync(
-                mod.ProjectId, _version, "fabric", _folder);
-
-            _status.Text = "Zainstalowano: " + Path.GetFileName(file);
-        }
-        catch (Exception error)
-        {
-            _status.Text = "Błąd pobierania: " + error.Message;
-        }
-        finally
-        {
-            Busy(false);
-        }
-    }
-
-    private void ToggleSelected()
-    {
-        if (_list.SelectedItems.Count == 0)
-        {
-            _status.Text = "Wybierz pobrany plik .jar.";
-            return;
-        }
-
-        using OpenFileDialog dialog = new OpenFileDialog();
-        dialog.InitialDirectory = _folder;
-        dialog.Filter = "Mody (*.jar;*.jar.disabled)|*.jar;*.jar.disabled";
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-            return;
-
-        bool enable = dialog.FileName.EndsWith(
-            ".disabled",
-            StringComparison.OrdinalIgnoreCase);
-
-        ModrinthApi.SetEnabled(dialog.FileName, enable);
-        _status.Text = enable ? "Mod włączony." : "Mod wyłączony.";
-    }
-
-    private void Busy(bool value)
-    {
-        _find.Enabled = !value;
-        _install.Enabled = !value;
-        _search.Enabled = !value;
-        Cursor = value ? Cursors.WaitCursor : Cursors.Default;
-    }
-
-    private static Button Button(string text, int width)
-    {
-        Button button = new Button
-        {
-            Text = text,
-            Width = width,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(132, 72, 210),
-            ForeColor = Color.White
-        };
-        button.FlatAppearance.BorderSize = 0;
-        return button;
-    }
-}
+                    if (description.Length > 100)
+                    {
+                        description
