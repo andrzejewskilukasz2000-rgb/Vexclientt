@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using CmlLib.Core;
@@ -38,38 +39,121 @@ namespace VexClient
             Directory.CreateDirectory(
                 Path.Combine(_gameFolder, "mods"));
 
-            MinecraftPath path =
+            MinecraftPath minecraftPath =
                 new MinecraftPath(_gameFolder);
 
             MinecraftLauncher launcher =
-                new MinecraftLauncher(path);
+                new MinecraftLauncher(minecraftPath);
 
-            string version =
-                FindFabricVersion()
-                ?? throw new InvalidOperationException(
+            string? fabricVersion =
+                FindFabricVersion();
+
+            if (string.IsNullOrWhiteSpace(fabricVersion))
+            {
+                throw new InvalidOperationException(
                     "Nie znaleziono profilu Fabric. " +
                     "Najpierw zainstaluj Fabric.");
+            }
 
-            await launcher.InstallAsync(
-                version,
-                cancellationToken);
+            MSession minecraftSession =
+                new MSession
+                {
+                    Username = session.Username,
+                    UUID = session.Uuid,
+                    AccessToken = session.AccessToken
+                };
 
-            MSession login = new MSession
+            Type launcherType =
+                typeof(MinecraftLauncher);
+
+            MethodInfo[] methods =
+                launcherType.GetMethods(
+                    BindingFlags.Public |
+                    BindingFlags.Instance);
+
+            MethodInfo? buildMethod = methods
+                .Where(method =>
+                    method.Name == "BuildProcessAsync")
+                .Where(method =>
+                    method.GetParameters().Length >= 1)
+                .FirstOrDefault();
+
+            if (buildMethod == null)
             {
-                Username = session.Username,
-                UUID = session.Uuid,
-                AccessToken = session.AccessToken
-            };
+                throw new InvalidOperationException(
+                    "CmlLib nie udostępnia metody uruchamiania gry.");
+            }
 
-            MLaunchOption options = new MLaunchOption
+            ParameterInfo[] parameters =
+                buildMethod.GetParameters();
+
+            object?[] arguments =
+                new object?[parameters.Length];
+
+            arguments[0] = fabricVersion;
+
+            for (int index = 1;
+                 index < parameters.Length;
+                 index++)
             {
-                Session = login
-            };
+                Type parameterType =
+                    parameters[index].ParameterType;
 
-            ProcessStartInfo processInfo =
-                await launcher.BuildProcessAsync(
-                    version,
-                    options);
+                object? options =
+                    Activator.CreateInstance(parameterType);
+
+                if (options != null)
+                {
+                    PropertyInfo? sessionProperty =
+                        parameterType.GetProperty("Session");
+
+                    if (sessionProperty != null &&
+                        sessionProperty.CanWrite &&
+                        sessionProperty.PropertyType
+                            .IsAssignableFrom(
+                                minecraftSession.GetType()))
+                    {
+                        sessionProperty.SetValue(
+                            options,
+                            minecraftSession);
+                    }
+
+                    PropertyInfo? maximumRam =
+                        parameterType.GetProperty("MaximumRam");
+
+                    if (maximumRam != null &&
+                        maximumRam.CanWrite &&
+                        maximumRam.PropertyType == typeof(int))
+                    {
+                        maximumRam.SetValue(options, 4096);
+                    }
+
+                    arguments[index] = options;
+                }
+            }
+
+            object? result =
+                buildMethod.Invoke(
+                    launcher,
+                    arguments);
+
+            if (result is not Task task)
+            {
+                throw new InvalidOperationException(
+                    "CmlLib nie zwrócił procesu Minecrafta.");
+            }
+
+            await task.WaitAsync(cancellationToken);
+
+            PropertyInfo? resultProperty =
+                task.GetType().GetProperty("Result");
+
+            if (resultProperty?.GetValue(task)
+                is not ProcessStartInfo processInfo)
+            {
+                throw new InvalidOperationException(
+                    "Nie udało się przygotować procesu Minecrafta.");
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -77,28 +161,35 @@ namespace VexClient
                 Process.Start(processInfo);
 
             if (process == null)
+            {
                 throw new InvalidOperationException(
                     "Nie udało się uruchomić Minecrafta.");
+            }
 
             await process.WaitForExitAsync(
                 cancellationToken);
 
             if (process.ExitCode != 0)
+            {
                 throw new InvalidOperationException(
                     "Minecraft zakończył działanie z kodem " +
-                    process.ExitCode + ".");
+                    process.ExitCode +
+                    ".");
+            }
         }
 
         private string? FindFabricVersion()
         {
-            string versions =
+            string versionsFolder =
                 Path.Combine(_gameFolder, "versions");
 
-            if (!Directory.Exists(versions))
+            if (!Directory.Exists(versionsFolder))
                 return null;
 
             return Directory
-                .GetDirectories(versions, "fabric-loader-*")
+                .GetDirectories(
+                    versionsFolder,
+                    "fabric-loader-*")
                 .Select(Path.GetFileName)
                 .Where(name =>
                     !string.IsNullOrWhiteSpace(name))
