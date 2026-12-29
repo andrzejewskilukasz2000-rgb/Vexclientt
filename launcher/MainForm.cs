@@ -17,7 +17,7 @@ namespace VexClient
         private readonly Button _loginButton;
 
         private const string ClientId =
-            "WSTAW_TUTAJ_CLIENT_ID";
+            "570b2338-cd05-4f5d-98a2-94122d49c808";
 
         public MainForm()
         {
