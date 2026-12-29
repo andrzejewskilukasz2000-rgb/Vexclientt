@@ -1,8 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CmlLib.Core;
+using CmlLib.Core.Auth;
+using CmlLib.Core.ProcessBuilder;
 
 namespace VexClient
 {
@@ -15,100 +19,104 @@ namespace VexClient
             _gameFolder = gameFolder;
         }
 
-        public Task LaunchAsync(
+        public async Task LaunchAsync(
             MinecraftSession session,
             CancellationToken cancellationToken = default)
         {
             if (session == null)
+                throw new InvalidOperationException(
+                    "Brak sesji Minecraft.");
+
+            if (string.IsNullOrWhiteSpace(session.AccessToken) ||
+                string.IsNullOrWhiteSpace(session.Username) ||
+                string.IsNullOrWhiteSpace(session.Uuid))
             {
                 throw new InvalidOperationException(
-                    "Brak zalogowanej sesji Minecraft.");
+                    "Sesja Minecraft jest niekompletna.");
             }
-
-            if (string.IsNullOrWhiteSpace(session.Username))
-            {
-                throw new InvalidOperationException(
-                    "Sesja Minecraft nie zawiera nazwy gracza.");
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
 
             Directory.CreateDirectory(_gameFolder);
             Directory.CreateDirectory(
                 Path.Combine(_gameFolder, "mods"));
 
-            string? launcherPath = FindOfficialLauncher();
+            MinecraftPath minecraftPath =
+                new MinecraftPath(_gameFolder);
 
-            if (launcherPath == null)
+            MinecraftLauncher launcher =
+                new MinecraftLauncher(minecraftPath);
+
+            await launcher.InstallVanillaVersionAsync(
+                "1.21.11",
+                cancellationToken);
+
+            string? fabricVersion =
+                FindFabricVersion();
+
+            if (fabricVersion == null)
             {
-                throw new FileNotFoundException(
-                    "Nie znaleziono oficjalnego Minecraft Launchera. " +
-                    "Zainstaluj go ze strony minecraft.net.");
+                throw new InvalidOperationException(
+                    "Nie znaleziono profilu Fabric. " +
+                    "Najpierw zainstaluj Fabric.");
             }
 
-            Process.Start(new ProcessStartInfo
+            MSession minecraftSession = new MSession
             {
-                FileName = launcherPath,
-                UseShellExecute = true
-            });
-
-            return Task.CompletedTask;
-        }
-
-        private static string? FindOfficialLauncher()
-        {
-            string[] paths =
-            {
-                Path.Combine(
-                    Environment.GetFolderPath(
-                        Environment.SpecialFolder.ProgramFiles),
-                    "Minecraft Launcher",
-                    "MinecraftLauncher.exe"),
-
-                Path.Combine(
-                    Environment.GetFolderPath(
-                        Environment.SpecialFolder.ProgramFilesX86),
-                    "Minecraft Launcher",
-                    "MinecraftLauncher.exe"),
-
-                Path.Combine(
-                    Environment.GetFolderPath(
-                        Environment.SpecialFolder.LocalApplicationData),
-                    "Programs",
-                    "Minecraft Launcher",
-                    "MinecraftLauncher.exe")
+                Username = session.Username,
+                UUID = session.Uuid,
+                AccessToken = session.AccessToken,
+                XUid = session.UserHash
             };
 
-            foreach (string path in paths)
+            MLaunchOption launchOptions = new MLaunchOption
             {
-                if (File.Exists(path))
-                    return path;
-            }
+                Session = minecraftSession,
+                MaximumRam = 4096,
+                MinimumRam = 1024
+            };
 
-            return FindFromPath();
+            ProcessStartInfo processInfo =
+                await launcher.BuildProcessAsync(
+                    fabricVersion,
+                    launchOptions);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using Process? process =
+                Process.Start(processInfo);
+
+            if (process == null)
+                throw new InvalidOperationException(
+                    "Nie udało się uruchomić Minecrafta.");
+
+            await process.WaitForExitAsync(cancellationToken);
+
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    "Minecraft zakończył działanie z kodem " +
+                    process.ExitCode +
+                    ".");
+            }
         }
 
-        private static string? FindFromPath()
+        private string? FindFabricVersion()
         {
-            string pathValue =
-                Environment.GetEnvironmentVariable("PATH") ?? "";
+            string versionsFolder =
+                Path.Combine(_gameFolder, "versions");
 
-            string[] folders =
-                pathValue.Split(
-                    Path.PathSeparator,
-                    StringSplitOptions.RemoveEmptyEntries);
+            if (!Directory.Exists(versionsFolder))
+                return null;
 
-            foreach (string folder in folders)
-            {
-                string candidate = Path.Combine(
-                    folder,
-                    "MinecraftLauncher.exe");
+            string[] profiles =
+                Directory.GetDirectories(
+                    versionsFolder,
+                    "fabric-loader-*");
 
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-
-            return null;
+            return profiles
+                .Select(Path.GetFileName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .OrderByDescending(name => name)
+                .FirstOrDefault();
         }
     }
 }
