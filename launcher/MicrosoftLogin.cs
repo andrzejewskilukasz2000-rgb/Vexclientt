@@ -26,12 +26,14 @@ namespace VexClient
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(_clientId))
-            {
                 throw new InvalidOperationException(
                     "Brak Client ID Microsoft.");
-            }
 
             string state = Guid.NewGuid().ToString("N");
+
+            string scope =
+                "openid profile offline_access " +
+                "XboxLive.signin";
 
             string authorizeUrl =
                 "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize" +
@@ -42,12 +44,13 @@ namespace VexClient
                 Uri.EscapeDataString(RedirectUri) +
                 "&response_mode=query" +
                 "&scope=" +
-                Uri.EscapeDataString(
-                    "openid profile offline_access User.Read") +
+                Uri.EscapeDataString(scope) +
                 "&state=" +
                 Uri.EscapeDataString(state);
 
-            using HttpListener listener = new HttpListener();
+            using HttpListener listener =
+                new HttpListener();
+
             listener.Prefixes.Add(RedirectUri);
             listener.Start();
 
@@ -66,24 +69,17 @@ namespace VexClient
             string? error =
                 context.Request.QueryString["error"];
 
-            string responseText;
-
-            if (!string.IsNullOrWhiteSpace(error))
-            {
-                responseText =
-                    "Logowanie anulowano. Możesz zamknąć tę kartę.";
-            }
-            else
-            {
-                responseText =
-                    "Logowanie zakończone. Możesz zamknąć tę kartę.";
-            }
+            string responseText =
+                string.IsNullOrWhiteSpace(error)
+                    ? "Logowanie zakończone. Możesz zamknąć kartę."
+                    : "Logowanie anulowane. Możesz zamknąć kartę.";
 
             byte[] responseBytes =
                 Encoding.UTF8.GetBytes(responseText);
 
             context.Response.ContentType =
                 "text/plain; charset=utf-8";
+
             context.Response.ContentLength64 =
                 responseBytes.Length;
 
@@ -95,10 +91,8 @@ namespace VexClient
             listener.Stop();
 
             if (!string.IsNullOrWhiteSpace(error))
-            {
                 throw new InvalidOperationException(
                     "Logowanie Microsoft anulowane: " + error);
-            }
 
             if (!string.Equals(
                 returnedState,
@@ -113,12 +107,11 @@ namespace VexClient
                 context.Request.QueryString["code"];
 
             if (string.IsNullOrWhiteSpace(code))
-            {
                 throw new InvalidOperationException(
                     "Microsoft nie zwrócił kodu logowania.");
-            }
 
-            using HttpClient client = new HttpClient();
+            using HttpClient client =
+                new HttpClient();
 
             FormUrlEncodedContent form =
                 new FormUrlEncodedContent(
@@ -142,7 +135,7 @@ namespace VexClient
 
                         new KeyValuePair<string, string>(
                             "scope",
-                            "openid profile offline_access User.Read")
+                            scope)
                     });
 
             using HttpResponseMessage response =
@@ -156,10 +149,8 @@ namespace VexClient
                     cancellationToken);
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new InvalidOperationException(
                     "Microsoft odrzucił logowanie: " + json);
-            }
 
             using JsonDocument document =
                 JsonDocument.Parse(json);
@@ -177,7 +168,8 @@ namespace VexClient
                 "refresh_token",
                 out JsonElement refreshElement))
             {
-                refreshToken = refreshElement.GetString();
+                refreshToken =
+                    refreshElement.GetString();
             }
 
             return new MicrosoftLoginResult
