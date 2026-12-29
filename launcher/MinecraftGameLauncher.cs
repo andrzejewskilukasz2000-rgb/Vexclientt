@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CmlLib.Core;
 using CmlLib.Core.Auth;
-using CmlLib.Core.ProcessBuilder;
 
 namespace VexClient
 {
@@ -24,8 +23,10 @@ namespace VexClient
             CancellationToken cancellationToken = default)
         {
             if (session == null)
+            {
                 throw new InvalidOperationException(
                     "Brak sesji Minecraft.");
+            }
 
             if (string.IsNullOrWhiteSpace(session.AccessToken) ||
                 string.IsNullOrWhiteSpace(session.Username) ||
@@ -52,7 +53,7 @@ namespace VexClient
             string? fabricVersion =
                 FindFabricVersion();
 
-            if (fabricVersion == null)
+            if (string.IsNullOrWhiteSpace(fabricVersion))
             {
                 throw new InvalidOperationException(
                     "Nie znaleziono profilu Fabric. " +
@@ -85,10 +86,13 @@ namespace VexClient
                 Process.Start(processInfo);
 
             if (process == null)
+            {
                 throw new InvalidOperationException(
                     "Nie udało się uruchomić Minecrafta.");
+            }
 
-            await process.WaitForExitAsync(cancellationToken);
+            await process.WaitForExitAsync(
+                cancellationToken);
 
             if (process.ExitCode != 0)
             {
@@ -114,7 +118,8 @@ namespace VexClient
 
             return profiles
                 .Select(Path.GetFileName)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Where(name =>
+                    !string.IsNullOrWhiteSpace(name))
                 .OrderByDescending(name => name)
                 .FirstOrDefault();
         }
